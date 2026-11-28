@@ -436,6 +436,8 @@ header {
   border-radius: 2.5rem 2.5rem 0 0;
   padding: 2rem 1.25rem;
   max-height: 92vh;
+  /* the visible height on phones, where vh also counts the area behind the browser's bars */
+  max-height: 92dvh;
   overflow-y: auto;
   box-shadow: 0 -20px 40px rgba(0, 0, 0, 0.1);
   animation: slideUp 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -2379,7 +2381,9 @@ header {
 }
 
 .branch-bar-name {
-  flex: 1;
+  /* basis and width 0: a long address is cut off with "…" instead of widening the whole page */
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
   font-weight: 700;
   overflow: hidden;
@@ -2472,10 +2476,16 @@ header {
   flex-shrink: 0;
 }
 
-/* The items must stay visible when the address list takes up room */
-.modal-content .cart-items-list:has(~ .address-section) {
-  flex: 0 0 auto;
-  max-height: 28vh;
+/* The scrolling middle of the cart and address popups: header and bottom buttons stay on screen */
+.modal-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-content .checkout-footer {
+  flex-shrink: 0;
 }
 
 .address-header {
@@ -2505,8 +2515,6 @@ header {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 28vh;
-  overflow-y: auto;
 }
 
 .address-option {
@@ -2629,4 +2637,40 @@ header {
   color: var(--text);
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* Short screens: tighten the fixed parts so more of the cart stays visible */
+@media (max-height: 700px) {
+  .modal-content .checkout-footer {
+    margin-top: 0.5rem;
+    padding: 1rem;
+  }
+
+  .modal-content .total-row {
+    margin-bottom: 0.75rem;
+  }
+}
+
+/* Narrow phones: let item names wrap instead of pushing the quantity buttons off screen */
+.modal-content .cart-item-details {
+  /* wide enough for a short word; only longer words are broken */
+  min-width: 4.5rem;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 360px) {
+  .modal-content .cart-item {
+    gap: 0.6rem;
+  }
+
+  .modal-content .cart-item-img {
+    width: 3rem;
+    height: 3rem;
+  }
+
+  .modal-content .qty-control {
+    flex-shrink: 0;
+    gap: 0.25rem;
+    padding: 0.2rem;
+  }
 }

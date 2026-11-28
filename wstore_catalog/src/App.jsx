@@ -423,33 +423,36 @@ function App() {
               </button>
             </div>
 
-            <div className="cart-items-list">
-              {cart.map(item => (
-                <div key={item.id} className="cart-item">
-                  <img src={item.image || 'https://placehold.co/200x200?text=No+Image'} className="cart-item-img" />
-                  <div className="cart-item-details">
-                    <div className="cart-item-name">{item.name}</div>
-                    <div className="cart-item-price">₹{item.price}</div>
+            {/* Items and address scroll together, so the total and button below stay on screen */}
+            <div className="modal-scroll">
+              <div className="cart-items-list">
+                {cart.map(item => (
+                  <div key={item.id} className="cart-item">
+                    <img src={item.image || 'https://placehold.co/200x200?text=No+Image'} className="cart-item-img" />
+                    <div className="cart-item-details">
+                      <div className="cart-item-name">{item.name}</div>
+                      <div className="cart-item-price">₹{item.price}</div>
+                    </div>
+                    <div className="qty-control">
+                      <button onClick={() => updateQuantity(item.id, -1)} className="qty-btn"><Minus size={14} strokeWidth={3} /></button>
+                      <span className="qty-value">{item.quantity}</span>
+                      <button onClick={() => updateQuantity(item.id, 1)} className="qty-btn"><Plus size={14} strokeWidth={3} /></button>
+                    </div>
                   </div>
-                  <div className="qty-control">
-                    <button onClick={() => updateQuantity(item.id, -1)} className="qty-btn"><Minus size={14} strokeWidth={3} /></button>
-                    <span className="qty-value">{item.quantity}</span>
-                    <button onClick={() => updateQuantity(item.id, 1)} className="qty-btn"><Plus size={14} strokeWidth={3} /></button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
 
-            <DeliveryAddress
-              customer={customer}
-              branch={branch}
-              selectedId={selectedAddress?.id ?? null}
-              onSelect={setPickedAddressId}
-              onForget={forgetCustomer}
-              available={!!data.savedAddresses}
-              verification={verification}
-              whatsappNumber={whatsappNumber}
-            />
+              <DeliveryAddress
+                customer={customer}
+                branch={branch}
+                selectedId={selectedAddress?.id ?? null}
+                onSelect={setPickedAddressId}
+                onForget={forgetCustomer}
+                available={!!data.savedAddresses}
+                verification={verification}
+                whatsappNumber={whatsappNumber}
+              />
+            </div>
 
             <div className="checkout-footer">
               <div className="total-row">
@@ -515,16 +518,18 @@ function App() {
                 <X size={24} strokeWidth={2.5} />
               </button>
             </div>
-            <DeliveryAddress
-              customer={customer}
-              branch={branch}
-              selectedId={selectedAddress?.id ?? null}
-              onSelect={setPickedAddressId}
-              onForget={forgetCustomer}
-              available={addressesAvailable}
-              verification={verification}
-              whatsappNumber={whatsappNumber}
-            />
+            <div className="modal-scroll">
+              <DeliveryAddress
+                customer={customer}
+                branch={branch}
+                selectedId={selectedAddress?.id ?? null}
+                onSelect={setPickedAddressId}
+                onForget={forgetCustomer}
+                available={addressesAvailable}
+                verification={verification}
+                whatsappNumber={whatsappNumber}
+              />
+            </div>
             <button type="button" className="address-skip" onClick={closeAddress}>
               {customer ? 'Continue shopping' : 'Skip for now'}
             </button>

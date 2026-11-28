@@ -19,6 +19,8 @@ import {
 import logo from './assets/logo.png';
 import Landing from './components/Landing';
 import { InstallIcon } from './components/InstallPrompt';
+import BranchPicker from './components/BranchPicker';
+import { readStorage, writeStorage, loadCart } from './branches';
 
 const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL}/api/app`
@@ -30,7 +32,12 @@ function App() {
   const [error, setError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [cart, setCart] = useState([]);
+  // The cart belongs to one branch; `branchId` records which, so it is never saved under another
+  const [cartStore, setCartStore] = useState({ branchId: null, items: [] });
+  const cart = cartStore.items;
+  const setCart = (next) => setCartStore(store => ({ ...store, items: typeof next === 'function' ? next(store.items) : next }));
+  const [chosenBranchId, setChosenBranchId] = useState(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [showLaunchMessage, setShowLaunchMessage] = useState(false);
@@ -38,18 +45,29 @@ function App() {
 
   const normalizeImage = (url) => (url || '').replace(/^http:\/\//, 'https://');
 
+  const branches = useMemo(() => data?.branches || [], [data]);
+  // With one branch there is nothing to choose
+  const branchId = branches.length === 1 ? branches[0].id
+    : (branches.some(b => b.id === chosenBranchId) ? chosenBranchId : null);
+  const branch = branches.find(b => b.id === branchId) || null;
+  const needsBranch = branches.length > 1 && !branchId;
+  const inBranch = (item) => branches.length === 0 || item.branchId === branchId;
+
   const banners = useMemo(() => {
     if (!data?.banners?.length) return [];
-    return data.banners.map(b => ({ ...b, image: normalizeImage(b.image) }));
-  }, [data]);
+    return data.banners.filter(inBranch).map(b => ({ ...b, image: normalizeImage(b.image) }));
+  }, [data, branchId]);
+
+  const categories = useMemo(() => (data?.categories || []).filter(inBranch), [data, branchId]);
 
   useEffect(() => {
+    setBannerIndex(0);
     if (banners.length <= 1) return;
     const timer = setInterval(() => {
       setBannerIndex(prev => (prev + 1) % banners.length);
     }, 4000);
     return () => clearInterval(timer);
-  }, [banners.length]);
+  }, [banners.length, branchId]);
 
   const location = useLocation();
   const username = location.pathname.split('/').pop() || 'friska';
@@ -72,25 +90,45 @@ function App() {
       }
     };
     fetchData();
-
-    const savedCart = localStorage.getItem(`cart_${username}`);
-    if (savedCart) setCart(JSON.parse(savedCart));
+    setChosenBranchId(Number(readStorage(`branch_${username}`)) || null);
   }, [username, isRoot]);
 
+  // Ask for a branch on the first visit (or if the remembered one no longer exists)
   useEffect(() => {
-    localStorage.setItem(`cart_${username}`, JSON.stringify(cart));
-  }, [cart, username]);
+    if (needsBranch) setPickerOpen(true);
+  }, [needsBranch]);
+
+  // Each branch keeps its own cart
+  useEffect(() => {
+    if (!data || !branchId) return;
+    setCartStore({ branchId, items: loadCart(username, branchId, data.products.filter(p => p.branchId === branchId)) });
+    setSelectedCategory(null);
+    setSelectedProduct(null);
+  }, [data, branchId, username]);
+
+  useEffect(() => {
+    if (!cartStore.branchId) return;
+    writeStorage(`cart_${username}_${cartStore.branchId}`, JSON.stringify(cartStore.items));
+  }, [cartStore, username]);
+
+  const chooseBranch = (id) => {
+    writeStorage(`branch_${username}`, String(id));
+    setChosenBranchId(id);
+    setPickerOpen(false);
+    setIsCartOpen(false);
+  };
 
   const filteredProducts = useMemo(() => {
     if (!data) return [];
-    return data.products.filter(p => {
+    return data.products.filter(inBranch).filter(p => {
       const matchesCategory = selectedCategory ? p.categoryId === selectedCategory : true;
       const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     });
-  }, [data, selectedCategory, searchQuery]);
+  }, [data, selectedCategory, searchQuery, branchId]);
 
   const addToCart = (product) => {
+    if (needsBranch) return setPickerOpen(true);
     if (isOutOfStock(product)) return;
     setCart(prev => {
       const existing = prev.find(item => item.id === product.id);
@@ -128,6 +166,7 @@ function App() {
 
   const handleCheckout = () => {
     if (cart.length === 0) return;
+    if (needsBranch) return setPickerOpen(true);
 
     if (data && !data.launched) {
       setShowLaunchMessage(true);
@@ -140,6 +179,8 @@ function App() {
       message += `• ${item.name} x${item.quantity} - ₹${item.price * item.quantity}\n`;
     });
     message += `\n*Total Amount: ₹${totalAmount}*`;
+    // The bot reads [B<id>] to send the order to this branch
+    if (branch) message += `\n\n🏪 ${branch.name} [B${branch.id}]`;
 
     const phoneNumber = data.tenant.whatsappSettings?.phone || '917012738756';
     const encodedMessage = encodeURIComponent(message);
@@ -209,6 +250,13 @@ function App() {
       </header>
 
       <div className="container">
+        {branches.length > 1 && (
+          <button type="button" className="branch-bar" onClick={() => setPickerOpen(true)}>
+            <MapPin size={18} />
+            <span className="branch-bar-name">{branch ? branch.name : 'No branch selected'}</span>
+            <span className="branch-bar-change">{branch ? 'Change' : 'Choose'}</span>
+          </button>
+        )}
         {banners.length > 0 && (
           <div className="banner-carousel">
             <div className="banner-slider" style={{ transform: `translateX(-${bannerIndex * 100}%)` }}>
@@ -251,7 +299,7 @@ function App() {
         >
           All Items
         </div>
-        {data.categories.map(cat => (
+        {categories.map(cat => (
           <div
             key={cat.id}
             className={`category-chip ${selectedCategory === cat.id ? 'active' : ''}`}
@@ -401,6 +449,15 @@ function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {pickerOpen && branches.length > 1 && (
+        <BranchPicker
+          branches={branches}
+          selectedId={branchId}
+          onSelect={chooseBranch}
+          onClose={branchId ? () => setPickerOpen(false) : null}
+        />
       )}
 
       {showLaunchMessage && (

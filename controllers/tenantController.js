@@ -1,5 +1,6 @@
 const { Tenant } = require('../models');
 const axios = require('axios');
+const { isUsernameTaken } = require('../services/usernameService');
 
 const getMyTenant = async (req, res) => {
     try {
@@ -24,7 +25,12 @@ const getAllTenants = async (req, res) => {
 
 const createTenant = async (req, res) => {
     try {
-        const tenant = await Tenant.create(req.body);
+        const data = { ...req.body };
+        delete data.id;
+        if (data.username && await isUsernameTaken(data.username)) {
+            return res.status(409).json({ error: 'That username is already taken' });
+        }
+        const tenant = await Tenant.create(data);
         res.json(tenant);
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -39,7 +45,14 @@ const updateTenant = async (req, res) => {
             if (req.user.role === 'tenant' && req.user.tenantId != req.params.id) {
                 return res.status(403).json({ error: 'Access denied' });
             }
-            await tenant.update(req.body);
+            const data = { ...req.body };
+            delete data.id;
+            if (!data.username) delete data.username;     // blank means unchanged
+            if (data.username && data.username !== tenant.username
+                && await isUsernameTaken(data.username, { model: 'Tenant', id: tenant.id })) {
+                return res.status(409).json({ error: 'That username is already taken' });
+            }
+            await tenant.update(data);
             res.json(tenant);
         } else res.status(404).send();
     } catch (e) {

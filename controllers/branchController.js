@@ -4,6 +4,7 @@ const { calculateDistance } = require('../utils/distance');
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../middleware/auth');
 const { validateDeliveryFeeConfig } = require('../services/deliveryFeeService');
+const { isUsernameTaken } = require('../services/usernameService');
 
 const getAllBranches = async (req, res) => {
     try {
@@ -35,19 +36,40 @@ const createBranch = async (req, res) => {
             if (error) return res.status(400).json({ error: `Invalid deliveryFeeConfig: ${error}` });
             data.deliveryFeeConfig = config;
         }
-        const authHeader = req.headers['authorization'];
-        if (authHeader) {
-            const token = authHeader.split(' ')[1];
-            if (token && token !== 'null') {
-                try {
-                    const user = jwt.verify(token, JWT_SECRET);
-                    if (user && user.role === 'tenant') {
-                        data.tenantId = user.tenantId;
-                    }
-                } catch (err) {
-                    console.error("Token verification failed during branch creation:", err.message);
-                }
+        delete data.id;
+
+        // This route is mounted without the auth middleware because the signup wizard has no login yet
+        let user = null;
+        const token = req.headers['authorization']?.split(' ')[1];
+        if (token && token !== 'null') {
+            try {
+                user = jwt.verify(token, JWT_SECRET);
+            } catch (err) {
+                console.error("Token verification failed during branch creation:", err.message);
             }
+        }
+
+        if (user?.role === 'tenant') {
+            data.tenantId = user.tenantId;
+        } else if (user && user.role !== 'superadmin') {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+
+        const tenant = data.tenantId ? await Tenant.findByPk(data.tenantId, { attributes: ['id'] }) : null;
+        if (!tenant) {
+            return user
+                ? res.status(400).json({ error: 'Choose the business (tenant) this branch belongs to' })
+                : res.status(401).json({ error: 'Please log in to create a branch' });
+        }
+        data.tenantId = tenant.id;
+
+        // Without a login, only signup may use this: the first branch of a business that has none
+        if (!user && await Branch.count({ where: { tenantId: tenant.id } }) > 0) {
+            return res.status(401).json({ error: 'Please log in to add another branch' });
+        }
+
+        if (data.username && await isUsernameTaken(data.username)) {
+            return res.status(409).json({ error: 'That username is already taken' });
         }
 
         const branch = await Branch.create(data);
@@ -82,6 +104,18 @@ const updateBranch = async (req, res) => {
         }
         if (!updateData.password) {
             delete updateData.password;
+        }
+        delete updateData.id;
+        if (!updateData.username) delete updateData.username;
+        if (updateData.username && updateData.username !== branch.username
+            && await isUsernameTaken(updateData.username, { model: 'Branch', id: branch.id })) {
+            return res.status(409).json({ error: 'That username is already taken' });
+        }
+        // Only a superadmin may move a branch to another business (or give an unassigned one a business)
+        if (req.user.role !== 'superadmin' || !updateData.tenantId) {
+            delete updateData.tenantId;
+        } else if (!await Tenant.findByPk(updateData.tenantId, { attributes: ['id'] })) {
+            return res.status(400).json({ error: 'That business (tenant) does not exist' });
         }
 
         const prevIsOpen = branch.isOpen;

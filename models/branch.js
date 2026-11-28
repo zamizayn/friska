@@ -2,6 +2,7 @@
 const {
   Model
 } = require('sequelize');
+const { protectPasswords } = require('../utils/passwords');
 module.exports = (sequelize, DataTypes) => {
   class Branch extends Model {
     /**
@@ -41,5 +42,6 @@ module.exports = (sequelize, DataTypes) => {
     sequelize,
     modelName: 'Branch',
   });
+  protectPasswords(Branch);
   return Branch;
 };

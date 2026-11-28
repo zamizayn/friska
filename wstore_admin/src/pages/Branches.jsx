@@ -23,6 +23,17 @@ export default function Branches() {
     });
     const location = useLocation();
     const role = localStorage.getItem('adminRole');
+    // A superadmin has no business of their own, so picks which one each branch belongs to
+    const isSuperadmin = role === 'superadmin';
+    const [tenants, setTenants] = useState([]);
+
+    useEffect(() => {
+        if (!isSuperadmin) return;
+        fetch(API_ENDPOINTS.TENANTS, { headers: getHeaders() })
+            .then(res => res.ok ? res.json() : [])
+            .then(setTenants)
+            .catch(() => setTenants([]));
+    }, [isSuperadmin]);
 
     const format12Hour = (timeStr) => {
         if (!timeStr) return '12:00 AM';
@@ -170,12 +181,19 @@ export default function Branches() {
             longitude: formData.longitude ? parseFloat(formData.longitude) : null,
             deliveryRadius: formData.deliveryRadius ? parseFloat(formData.deliveryRadius) : null
         };
+        if (!isSuperadmin || !payload.tenantId) delete payload.tenantId;
 
         const res = await fetch(url, {
             method,
             headers: getHeaders(),
             body: JSON.stringify(payload)
         });
+
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            alert(err.error || 'Failed to save the branch');
+            return;
+        }
 
         if (res.ok) {
             setModalOpen(false);
@@ -199,6 +217,7 @@ export default function Branches() {
         if (branch) {
             setFormData({
                 id: branch.id,
+                tenantId: branch.tenantId || '',
                 name: branch.name,
                 username: branch.username,
                 password: '',
@@ -271,6 +290,14 @@ export default function Branches() {
                         </div>
 
                         <div style={{ background: 'var(--bg-app)', padding: '16px', borderRadius: '16px', marginBottom: '20px' }}>
+                            {isSuperadmin && (
+                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '14px' }}>
+                                    <span style={{ color: 'var(--text-muted)' }}>Business</span>
+                                    {branch.Tenant
+                                        ? <span style={{ fontWeight: 700 }}>{branch.Tenant.name}</span>
+                                        : <span className="status-pill danger">Not assigned: edit to choose</span>}
+                                </div>
+                            )}
                             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '14px' }}>
                                 <span style={{ color: 'var(--text-muted)' }}>Username</span>
                                 <span style={{ fontWeight: 700 }}>{branch.username}</span>
@@ -318,6 +345,15 @@ export default function Branches() {
                             <button className="btn-outline" style={{ border: 'none', padding: '4px' }} onClick={() => setModalOpen(false)}>✕</button>
                         </div>
                         <form onSubmit={handleSubmit}>
+                            {isSuperadmin && (
+                                <div className="input-group">
+                                    <label>Business</label>
+                                    <select value={formData.tenantId || ''} onChange={e => setFormData({ ...formData, tenantId: e.target.value })} required>
+                                        <option value="">Select the business...</option>
+                                        {tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                                    </select>
+                                </div>
+                            )}
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                                 <div className="input-group">
                                     <label>Branch Name</label>

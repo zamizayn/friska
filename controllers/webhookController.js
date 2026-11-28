@@ -33,6 +33,7 @@ const { calculateDistance } = require('../utils/distance');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { getLaunchStatus } = require('../services/launchService');
 const { findSameAddress, buildAddressRows } = require('../utils/addressBook');
+const { pickBranchForLocation, buildBranchRows, parseBranchRef } = require('../utils/branchPicker');
 
 // =========================
 // In-Memory State
@@ -352,33 +353,10 @@ const checkDeliveryAvailability = async (session, latitude, longitude) => {
 const findNearestBranch = async (tenantId, latitude, longitude) => {
     if (latitude == null || longitude == null) return null;
     try {
-        const branches = await Branch.findAll({
-            where: {
-                tenantId,
-                latitude: { [Op.not]: null },
-                longitude: { [Op.not]: null }
-            }
-        });
-        
-        if (branches.length === 0) return null;
-        
-        let nearestBranch = null;
-        let minDistance = Infinity;
-        
-        for (const branch of branches) {
-            const dist = calculateDistance(
-                parseFloat(branch.latitude),
-                parseFloat(branch.longitude),
-                parseFloat(latitude),
-                parseFloat(longitude)
-            );
-            if (dist !== null && dist < minDistance) {
-                minDistance = dist;
-                nearestBranch = branch;
-            }
-        }
-        
-        return nearestBranch;
+        const branches = await Branch.findAll({ where: { tenantId } });
+        // Prefers the nearest branch that actually delivers there over a closer one that doesn't
+        const picked = pickBranchForLocation(branches, latitude, longitude);
+        return picked ? picked.branch : null;
     } catch (e) {
         console.error('Error finding nearest branch:', e.message);
         return null;
@@ -442,8 +420,13 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
     let productsShown = false;
     let queryBranchId = session.branchId;
     if (!queryBranchId) {
-        const firstBranch = await Branch.findOne({ where: { tenantId: tenant.id } });
-        if (firstBranch) queryBranchId = firstBranch.id;
+        const branches = await Branch.findAll({ where: { tenantId: tenant.id }, attributes: ['id'] });
+        if (branches.length > 1) {
+            // Prices and stock differ by branch, so ask which one before showing products
+            await sendBranchList(from, session, tenant);
+        } else if (branches.length === 1) {
+            queryBranchId = branches[0].id;
+        }
     }
 
     if (queryBranchId) {
@@ -752,21 +735,33 @@ const handleCollectingFeedback = async (from, text, session) => {
 // =========================
 // Handler: Change Branch
 // =========================
-const handleChangeBranch = async (from, session, tenant) => {
+const sendBranchList = async (from, session, tenant, page = 1) => {
     session.state = 'SELECTING_BRANCH';
-    const branches = await Branch.findAll({ where: { tenantId: session.tenantId }, order: [['name', 'ASC']] });
+    const branches = await Branch.findAll({ where: { tenantId: tenant.id }, order: [['name', 'ASC']] });
+    const intro = getTenantMessage(tenant, 'chooseBranchMessage', '📍 Choose your nearest branch');
     await sendListMessage(from,
-        getTenantMessage(tenant, 'chooseBranchMessage', '📍 Choose your nearest branch'),
+        `${intro}\n\nYou can also share your location and we'll pick it for you.`,
         'View Branches',
-        [{
-            title: 'Branches',
-            rows: branches.map(b => ({
-                id: `branch_${b.id}`,
-                title: b.name.slice(0, 24),
-                description: b.address || 'Select branch'
-            }))
-        }],
+        [{ title: 'Branches', rows: buildBranchRows(branches, page) }],
         session.config);
+};
+
+const handleChangeBranch = async (from, session, tenant) => {
+    await sendBranchList(from, session, tenant);
+};
+
+// A location shared while choosing a branch picks the branch that delivers there
+const handleBranchByLocation = async (from, location, session, tenant) => {
+    const branches = await Branch.findAll({ where: { tenantId: tenant.id } });
+    const picked = pickBranchForLocation(branches, location.latitude, location.longitude);
+    if (!picked || !picked.covered) {
+        await sendTextMessage(from, picked
+            ? '❌ Sorry, none of our branches deliver to that location yet. You can still choose a branch to browse.'
+            : '❌ We could not match that location to a branch. Please choose one from the list.', session.config);
+        return await sendBranchList(from, session, tenant);
+    }
+    await sendTextMessage(from, `📍 *${picked.branch.name}* delivers to you.`, session.config);
+    await handleBranchSelection(from, `branch_${picked.branch.id}`, session);
 };
 
 // =========================
@@ -840,19 +835,7 @@ const handleShop = async (from, text, session, tenant, customer) => {
         return await sendCategoryList(from, branch, session);
     }
 
-    session.state = 'SELECTING_BRANCH';
-    await sendListMessage(from,
-        getTenantMessage(tenant, 'chooseBranchMessage', '📍 Choose your nearest branch'),
-        'View Branches',
-        [{
-            title: 'Branches',
-            rows: branches.map(b => ({
-                id: `branch_${b.id}`,
-                title: b.name.slice(0, 24),
-                description: b.address || 'Select branch'
-            }))
-        }],
-        session.config);
+    await sendBranchList(from, session, tenant);
 };
 
 // =========================
@@ -985,10 +968,19 @@ const handleAllProducts = async (from, session, tenant) => {
 // =========================
 const handleBranchSelection = async (from, text, session) => {
     console.log(`[Flow] Branch selection for ${from}: ${text}`);
-    const branchId = text.replace('branch_', '');
-    const branch = await Branch.findByPk(branchId);
+    const branchId = parseInt(text.replace('branch_', ''), 10);
+    // Scoped to this store: a typed "branch_5" must not reach another business's branch
+    const branch = branchId
+        ? await Branch.findOne({ where: { id: branchId, tenantId: session.tenantId } })
+        : null;
     if (!branch) return await sendTextMessage(from, '❌ Branch not found. Please try again.', session.config);
 
+    // Products belong to a branch, so a cart can't be carried over to another one
+    if (session.branchId && session.branchId !== branch.id && carts[from]?.length) {
+        delete carts[from];
+        await sendTextMessage(from, `🛒 Your cart was cleared because *${branch.name}* has its own products.`, session.config);
+    }
+    session.pinnedBranchId = null;
     session.branchId = branch.id;
     session.categoryId = null;
     session.page = 1;
@@ -1269,6 +1261,7 @@ const parseVisualCatalogItems = (messageText) => {
     // Anchors on "x{digits}" followed by a dash to avoid matching 'x' in product names
     const quantityRegex = /x(\d+)\s*[-–—]/;
     for (const line of messageText.split('\n')) {
+        if (parseBranchRef(line)) continue;   // the "branch" line of a catalog order isn't an item
         const match = line.match(quantityRegex);
         if (!match) continue;
         const xIndex = line.indexOf('x');
@@ -1319,37 +1312,6 @@ const matchCatalogProduct = async (itemName, branchId, options = {}) => {
         if (product) return product;
     }
     return product || null;
-};
-
-// =========================
-// Helper: Match catalog item across ALL tenant branches
-// =========================
-const findCatalogProductByTenant = async (itemName, tenantId) => {
-    const branches = await Branch.findAll({ where: { tenantId }, attributes: ['id'] });
-    const branchIds = branches.map(b => b.id);
-    if (branchIds.length === 0) return null;
-    // 1. Exact match (case-insensitive)
-    let product = await Product.findOne({
-        where: { name: { [Op.iLike]: itemName }, branchId: branchIds }
-    });
-    if (product) return product;
-    // 2. Without trailing parenthetical weight/size info
-    const stripped = itemName.replace(/\([^)]*\)/g, '').trim().replace(/\s+/g, ' ');
-    if (stripped !== itemName) {
-        product = await Product.findOne({
-            where: { name: { [Op.iLike]: stripped }, branchId: branchIds }
-        });
-        if (product) return product;
-    }
-    // 3. Normalize spaces inside parentheses
-    const normalizedParens = itemName.replace(/\(\s*([^)]*?)\s*\)/g, '($1)');
-    if (normalizedParens !== itemName) {
-        product = await Product.findOne({
-            where: { name: { [Op.iLike]: `${normalizedParens}%` }, branchId: branchIds }
-        });
-        if (product) return product;
-    }
-    return null;
 };
 
 // =========================
@@ -1421,6 +1383,33 @@ const handleAddressCollection = async (from, text, session, tenant) => {
     session.state = 'CHECKOUT_PAYMENT';
 
     await sendPaymentPrompt(from, session, tenant);
+};
+
+// =========================
+// Helper: which branch takes a web catalog order
+// =========================
+const resolveCatalogBranch = async (session, tenant, lat, lng) => {
+    // The customer chose a branch in the web catalog: their items and prices are that branch's
+    if (session.pinnedBranchId) {
+        session.branchId = session.pinnedBranchId;
+        return;
+    }
+    const nearest = await findNearestBranch(tenant.id, lat, lng);
+    if (nearest) {
+        session.branchId = nearest.id;
+        console.log(`[Geofencing] Resolved session.branchId to branch #${nearest.id} (${nearest.name})`);
+    }
+    if (!session.branchId) {
+        const firstBranch = await Branch.findOne({ where: { tenantId: tenant.id } });
+        if (firstBranch) session.branchId = firstBranch.id;
+    }
+};
+
+// When the chosen branch can't deliver but another can, say which
+const otherBranchHint = async (session, tenant, lat, lng) => {
+    const branches = await Branch.findAll({ where: { tenantId: tenant.id } });
+    const picked = pickBranchForLocation(branches.filter(b => b.id !== session.branchId), lat, lng);
+    return picked?.covered ? `\n\n*${picked.branch.name}* delivers there: choose it in the catalog and order again.` : '';
 };
 
 // =========================
@@ -1577,6 +1566,7 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
                 // Parse visual catalog items and validate stock
                 const catalogItems = parseVisualCatalogItems(session.lastCatalogOrder);
                 let resolvedItems = [];
+                const unavailable = [];
 
                 if (catalogItems.length > 0 && session.branchId) {
                     for (const item of catalogItems) {
@@ -1598,8 +1588,13 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
                             });
                         } else {
                             console.warn(`[Catalog] No product match for: "${item.name}"`);
+                            unavailable.push(item.name);
                         }
                     }
+                }
+
+                if (resolvedItems.length > 0 && unavailable.length > 0) {
+                    throw new Error(`❌ These items aren't available at this branch: ${unavailable.join(', ')}. Please order again without them.`);
                 }
 
                 if (resolvedItems.length > 0) {
@@ -1688,6 +1683,7 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
     delete session.address;
     delete session.formattedAddress;
     delete session.lastCatalogOrder;
+    session.pinnedBranchId = null;
 
     // Notify tenant (non-blocking)
     if (savedOrder && session.tenantId) {
@@ -1740,40 +1736,40 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
 // Handler: Native WhatsApp Catalog Order
 // =========================
 const handleNativeOrder = async (from, message, session, tenant) => {
+    session.pinnedBranchId = null;
     if (!await validateShopOpen(from, session)) return;
     const productItems = message.order?.product_items;
     if (!productItems || productItems.length === 0) return;
 
-    const newCart = [];
-    const missingItems = [];
-    const outOfStockItems = [];
+    const resolution = await resolveNativeItems(productItems, session.branchId, tenant.id);
+    if (resolution.missing.length > 0 || !resolution.branchId) {
+        console.warn(`[NativeOrder] Not available at one branch: ${resolution.missing.join(', ')}`);
+        await sendTextMessage(from, resolution.missing.length && resolution.branchId
+            ? `❌ Some items aren't available at your branch: ${resolution.missing.join(', ')}. Please remove them and send your cart again.`
+            : '❌ There was an error processing your cart. Products may be out of stock or unavailable.',
+            session.config);
+        return;
+    }
 
-    for (const item of productItems) {
-        const qty = parseInt(item.quantity, 10);
-        const product = await Product.findOne({
-            where: {
-                retailerId: item.product_retailer_id,
-                branchId: session.branchId || { [Op.not]: null }
-            }
-        });
-        if (product) {
-            if (product.stock < qty) {
-                outOfStockItems.push(`${product.name} (requested ${qty}, available ${product.stock})`);
-            } else {
-                newCart.push({
-                    id: product.id,
-                    name: product.name,
-                    price: parseFloat(item.item_price),
-                    quantity: qty
-                });
-            }
-        } else {
-            missingItems.push(item.product_retailer_id);
+    if (session.branchId !== resolution.branchId) {
+        const switched = !!session.branchId;
+        session.branchId = resolution.branchId;
+        if (!await validateShopOpen(from, session)) return;
+        if (switched) {
+            const branch = await Branch.findByPk(resolution.branchId);
+            await sendTextMessage(from, `📍 These items are from *${branch?.name}*, so your order will be placed there.`, session.config);
         }
     }
 
-    if (missingItems.length > 0) {
-        console.warn(`[NativeOrder] Could not resolve retailer IDs: ${missingItems.join(', ')}`);
+    const newCart = [];
+    const outOfStockItems = [];
+    for (const { product, quantity, price } of resolution.items) {
+        // A null stock means unlimited
+        if (product.stock !== null && product.stock < quantity) {
+            outOfStockItems.push(`${product.name} (requested ${quantity}, available ${product.stock})`);
+        } else {
+            newCart.push({ id: product.id, name: product.name, price, quantity });
+        }
     }
 
     if (outOfStockItems.length > 0) {
@@ -1795,6 +1791,55 @@ const handleNativeOrder = async (from, message, session, tenant) => {
             '❌ There was an error processing your cart. Products may be out of stock or unavailable.',
             session.config);
     }
+};
+
+/**
+ * Maps a Meta catalog cart onto one branch's products. The WhatsApp storefront lists every branch's
+ * items, so an item may belong to a different branch than the customer's: it is matched to the same
+ * product (by name, at that branch's price) there. If the customer's branch can't supply the cart
+ * but another branch has all of it, that branch is used.
+ */
+const resolveNativeItems = async (productItems, sessionBranchId, tenantId) => {
+    const branches = await Branch.findAll({ where: { tenantId }, attributes: ['id'], order: [['id', 'ASC']] });
+    const branchIds = branches.map(b => b.id);
+    const wanted = productItems.map(i => ({
+        retailerId: i.product_retailer_id,
+        quantity: parseInt(i.quantity, 10),
+        listedPrice: parseFloat(i.item_price)
+    }));
+    const candidates = branchIds.length ? await Product.findAll({
+        where: { retailerId: { [Op.in]: wanted.map(w => w.retailerId) }, branchId: { [Op.in]: branchIds } }
+    }) : [];
+
+    const ownIn = (branchId, retailerId) => candidates.find(p => p.branchId === branchId && p.retailerId === retailerId);
+    const holdsAll = (branchId) => wanted.every(w => ownIn(branchId, w.retailerId));
+    const home = branchIds.includes(sessionBranchId) ? sessionBranchId
+        : (branchIds.length === 1 ? branchIds[0] : null);
+
+    const mapTo = async (branchId) => {
+        const items = [];
+        const missing = [];
+        for (const w of wanted) {
+            const own = ownIn(branchId, w.retailerId);
+            if (own) {
+                // If branches share this catalog ID, the listed price may be another branch's
+                const shared = candidates.some(p => p.retailerId === w.retailerId && p.branchId !== branchId);
+                items.push({ product: own, quantity: w.quantity, price: shared ? own.price : w.listedPrice });
+                continue;
+            }
+            const elsewhere = candidates.find(p => p.retailerId === w.retailerId);
+            const same = elsewhere ? await matchCatalogProduct(elsewhere.name, branchId) : null;
+            if (same) items.push({ product: same, quantity: w.quantity, price: same.price });
+            else missing.push(elsewhere?.name || w.retailerId);
+        }
+        return { branchId, items, missing };
+    };
+
+    const atHome = home ? await mapTo(home) : null;
+    if (atHome && atHome.missing.length === 0) return atHome;
+    const complete = branchIds.find(holdsAll);
+    if (complete) return mapTo(complete);
+    return atHome || { branchId: null, items: [], missing: [] };
 };
 
 // =========================
@@ -1984,9 +2029,29 @@ const receiveWebhook = async (req, res) => {
         // Ordered from most specific to most general.
         // =============================================================
 
+        // ── Choosing a branch by sharing a location ───────────────────
+        if (session.state === 'SELECTING_BRANCH' && message.type === 'location') {
+            return await handleBranchByLocation(from, message.location, session, tenant);
+        }
+
         // ── Visual Catalog Order ──────────────────────────────────────
         if (text.includes('new order from visual catalog')) {
-            if (!await validateShopOpen(from, session)) return;
+            // The catalog names the branch the customer ordered from; the order stays with it
+            const ref = parseBranchRef(text);
+            const pinned = ref ? await Branch.findOne({ where: { id: ref, tenantId: tenant.id } }) : null;
+            session.pinnedBranchId = pinned ? pinned.id : null;
+            if (pinned && session.branchId !== pinned.id) {
+                session.branchId = pinned.id;
+                Customer.update({ branchId: pinned.id }, { where: { phone: from } })
+                    .catch(e => console.error('Failed to update customer branch:', e.message));
+            }
+            // The branch is known now if the catalog named it, or the store only has one
+            const knownBranchId = pinned?.id || autoBranchId;
+            if (knownBranchId) {
+                if (!await validateShopOpen(from, { ...session, branchId: knownBranchId })) return;
+            } else if (!await checkLaunchStatus(from, session.config)) {
+                return;
+            }
             await logCustomerActivity(from, tenant.id, session.branchId, 'CHECKOUT', { type: 'visual_catalog' });
 
             // Clear any existing cart so handlePaymentSelection enters catalog order path
@@ -1994,11 +2059,12 @@ const receiveWebhook = async (req, res) => {
             session.lastCatalogOrder = text;
 
             // NEW: Early stock check (before asking for address)
-            const catalogItems = parseVisualCatalogItems(text);
+            // Stock differs by branch: check now only if we know which one, otherwise after the address
+            const catalogItems = knownBranchId ? parseVisualCatalogItems(text) : [];
             if (catalogItems.length > 0) {
                 let hasError = false;
                 for (const item of catalogItems) {
-                    const product = await findCatalogProductByTenant(item.name, tenant.id);
+                    const product = await matchCatalogProduct(item.name, knownBranchId);
                     if (product && product.stock !== null && product.stock < item.quantity) {
                         hasError = true;
                         await sendTextMessage(from,
@@ -2052,26 +2118,13 @@ const receiveWebhook = async (req, res) => {
                 return;
             }
 
-            // Resolve branch from coordinates if available; fall back to first tenant branch
-            if (lat != null && lng != null) {
-                const nearest = await findNearestBranch(tenant.id, lat, lng);
-                if (nearest) {
-                    session.branchId = nearest.id;
-                    console.log(`[Geofencing] Resolved session.branchId to nearest branch #${nearest.id} (${nearest.name})`);
-                }
-            }
-            if (!session.branchId) {
-                const firstBranch = await Branch.findOne({ where: { tenantId: tenant.id } });
-                if (firstBranch) {
-                    session.branchId = firstBranch.id;
-                    console.log(`[CatalogOrder] Resolved session.branchId to first branch #${firstBranch.id} (${firstBranch.name})`);
-                }
-            }
+            await resolveCatalogBranch(session, tenant, lat, lng);
 
             const availability = await checkDeliveryAvailability(session, lat, lng);
             if (!availability.available) {
                 const limitKm = availability.deliveryRadius;
-                await sendTextMessage(from, `❌ Sorry, we do not deliver to this location as it is outside our delivery radius of ${limitKm} km. Please select another address or add a new one.`, session.config);
+                const hint = await otherBranchHint(session, tenant, lat, lng);
+                await sendTextMessage(from, `❌ Sorry, we do not deliver to this location as it is outside our delivery radius of ${limitKm} km. Please select another address or add a new one.${hint}`, session.config);
                 await sendAddressSelectionOrRequest(from, session, tenant, {
                     addressIdPrefix: 'cataddress_',
                     newAddressId: 'cataddress_new',
@@ -2079,6 +2132,7 @@ const receiveWebhook = async (req, res) => {
                 });
                 return;
             }
+            if (!await validateShopOpen(from, session)) return;
 
             session.latitude = lat;
             session.longitude = lng;
@@ -2190,6 +2244,9 @@ const receiveWebhook = async (req, res) => {
             return await handleCancelOrder(from, text, session);
         }
         if (text === 'change_branch') return await handleChangeBranch(from, session, tenant);
+        if (text.startsWith('branches_page_')) {
+            return await sendBranchList(from, session, tenant, parseInt(text.replace('branches_page_', ''), 10));
+        }
         if (text.startsWith('branch_')) return await handleBranchSelection(from, text, session);
         if (['next_page_', 'prev_page_', 'sort_toggle_', 'sort_low_', 'sort_high_', 'sort_name_'].some(p => text.startsWith(p))) {
             const nextText = await handlePaginationAndSorting(from, text, session);
@@ -2321,26 +2378,13 @@ const receiveWebhook = async (req, res) => {
                         }
                     }
 
-                    // Always resolve branch from coordinates if available
-                    if (lat != null && lng != null) {
-                        const nearest = await findNearestBranch(tenant.id, lat, lng);
-                        if (nearest) {
-                            session.branchId = nearest.id;
-                            console.log(`[Geofencing] Resolved session.branchId to nearest branch #${nearest.id} (${nearest.name})`);
-                        }
-                    }
-                    if (!session.branchId) {
-                        const firstBranch = await Branch.findOne({ where: { tenantId: tenant.id } });
-                        if (firstBranch) {
-                            session.branchId = firstBranch.id;
-                            console.log(`[CatalogOrder] Resolved session.branchId to first branch #${firstBranch.id} (${firstBranch.name})`);
-                        }
-                    }
+                    await resolveCatalogBranch(session, tenant, lat, lng);
 
                     const availability = await checkDeliveryAvailability(session, lat, lng);
                     if (!availability.available) {
                         const limitKm = availability.deliveryRadius;
-                        await sendTextMessage(from, `❌ Sorry, your saved address is outside our delivery radius of ${limitKm} km. Please select another address or add a new one.`, session.config);
+                        const hint = await otherBranchHint(session, tenant, lat, lng);
+                        await sendTextMessage(from, `❌ Sorry, your saved address is outside our delivery radius of ${limitKm} km. Please select another address or add a new one.${hint}`, session.config);
                         await sendAddressSelectionOrRequest(from, session, tenant, {
                             addressIdPrefix: 'cataddress_',
                             newAddressId: 'cataddress_new',
@@ -2348,6 +2392,7 @@ const receiveWebhook = async (req, res) => {
                         });
                         return;
                     }
+                    if (!await validateShopOpen(from, session)) return;
 
                     session.address = selected.address;
                     session.formattedAddress = selected.formattedAddress;

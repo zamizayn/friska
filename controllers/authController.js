@@ -1,23 +1,27 @@
 const jwt = require('jsonwebtoken');
 const { Admin, Branch, Tenant } = require('../models');
 const { JWT_SECRET } = require('../middleware/auth');
+const { findByCredentials, verifyPassword } = require('../utils/passwords');
 
 const login = async (req, res) => {
-    const { username, password } = req.body;
+    const { username, password } = req.body || {};
+    if (typeof username !== 'string' || !username || typeof password !== 'string' || !password) {
+        return res.status(401).json({ error: 'Invalid credentials' });
+    }
 
     try {
         // 1. Check Superadmin
-        const admin = await Admin.findOne({ where: { username, password } });
+        const admin = await findByCredentials(Admin, { where: { username } }, password);
         if (admin) {
             const token = jwt.sign({ username, role: 'superadmin' }, JWT_SECRET, { expiresIn: '24h' });
             return res.json({ token, role: 'superadmin' });
         }
 
         // 2. Check Branch Admin
-        const branch = await Branch.findOne({ 
-            where: { username, password },
+        const branch = await findByCredentials(Branch, {
+            where: { username },
             include: [{ model: Tenant }]
-        });
+        }, password);
         if (branch) {
             const token = jwt.sign({
                 username,
@@ -36,7 +40,7 @@ const login = async (req, res) => {
         }
 
         // 3. Check Tenant Admin
-        const tenant = await Tenant.findOne({ where: { username, password, isActive: true } });
+        const tenant = await findByCredentials(Tenant, { where: { username, isActive: true } }, password);
         if (tenant) {
             const token = jwt.sign({
                 username,
@@ -58,16 +62,20 @@ const changePassword = async (req, res) => {
     const { username, role, tenantId, branchId } = req.user;
 
     try {
-        let user;
-        if (role === 'superadmin') {
-            user = await Admin.findOne({ where: { username, password: currentPassword } });
-        } else if (role === 'tenant') {
-            user = await Tenant.findOne({ where: { id: tenantId, password: currentPassword } });
-        } else if (role === 'branch') {
-            user = await Branch.findOne({ where: { id: branchId, password: currentPassword } });
+        if (typeof newPassword !== 'string' || !newPassword) {
+            return res.status(400).json({ error: 'A new password is required' });
         }
 
-        if (!user) {
+        let user;
+        if (role === 'superadmin') {
+            user = await Admin.findOne({ where: { username } });
+        } else if (role === 'tenant') {
+            user = await Tenant.findByPk(tenantId);
+        } else if (role === 'branch') {
+            user = await Branch.findByPk(branchId);
+        }
+
+        if (!user || !await verifyPassword(currentPassword, user.getDataValue('password'))) {
             return res.status(400).json({ error: 'Incorrect current password' });
         }
 

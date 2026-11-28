@@ -2,6 +2,7 @@
 const {
   Model
 } = require('sequelize');
+const { protectPasswords } = require('../utils/passwords');
 module.exports = (sequelize, DataTypes) => {
   class DeliveryBoy extends Model {
     static associate(models) {
@@ -35,5 +36,6 @@ module.exports = (sequelize, DataTypes) => {
     sequelize,
     modelName: 'DeliveryBoy',
   });
+  protectPasswords(DeliveryBoy);
   return DeliveryBoy;
 };

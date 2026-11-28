@@ -41,6 +41,12 @@ export default function Tenants() {
             body: JSON.stringify(formData)
         });
 
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            alert(err.error || 'Failed to save the business');
+            return;
+        }
+
         if (res.ok) {
             setModalOpen(false);
             setEditingId(null);

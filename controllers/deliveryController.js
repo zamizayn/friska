@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { DeliveryBoy, Order, Customer, Branch, FcmToken, Tenant } = require('../models');
 const { JWT_SECRET } = require('../middleware/auth');
+const { findByCredentials } = require('../utils/passwords');
 const { Op } = require('sequelize');
 const { sendToTenant } = require('../services/notificationService');
 const { sendTextMessage } = require('../services/whatsappService');
@@ -8,10 +9,10 @@ const { sendTextMessage } = require('../services/whatsappService');
 const login = async (req, res) => {
     try {
         const { phone, password } = req.body;
-        const deliveryBoy = await DeliveryBoy.findOne({
-            where: { phone, password, status: 'active' },
+        const deliveryBoy = phone ? await findByCredentials(DeliveryBoy, {
+            where: { phone, status: 'active' },
             include: [{ model: Branch, as: 'branch', attributes: ['id', 'name'] }]
-        });
+        }, password) : null;
 
         if (!deliveryBoy) {
             return res.status(401).json({ error: 'Invalid credentials or account inactive' });

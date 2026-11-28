@@ -2,6 +2,7 @@
 const {
   Model
 } = require('sequelize');
+const { protectPasswords } = require('../utils/passwords');
 module.exports = (sequelize, DataTypes) => {
   class Admin extends Model {
     /**
@@ -20,5 +21,6 @@ module.exports = (sequelize, DataTypes) => {
     sequelize,
     modelName: 'Admin',
   });
+  protectPasswords(Admin);
   return Admin;
 };

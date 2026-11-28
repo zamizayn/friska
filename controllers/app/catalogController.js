@@ -21,7 +21,9 @@ const getPublicCatalog = async (req, res) => {
         // 2. Fetch all Branches for this tenant
         const branches = await Branch.findAll({
             where: { tenantId: tenant.id },
-            attributes: ['id', 'name', 'openingTime', 'closingTime']
+            // location and radius let the web catalog suggest the branch that delivers to the visitor
+            attributes: ['id', 'name', 'address', 'latitude', 'longitude', 'deliveryRadius', 'openingTime', 'closingTime'],
+            order: [['name', 'ASC']]
         });
 
         const branchIds = branches.map(b => b.id);
@@ -47,7 +49,7 @@ const getPublicCatalog = async (req, res) => {
         // 5. Fetch active banners across all branches
         const banners = await Banner.findAll({
             where: { branchId: branchIds, isActive: true },
-            attributes: ['id', 'title', 'image', 'sortOrder'],
+            attributes: ['id', 'title', 'image', 'sortOrder', 'branchId'],
             order: [['sortOrder', 'ASC'], ['createdAt', 'DESC']]
         });
 

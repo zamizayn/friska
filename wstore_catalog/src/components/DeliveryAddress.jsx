@@ -1,15 +1,49 @@
-import { MapPin } from 'lucide-react';
+import { MapPin, MessageSquare, Loader2 } from 'lucide-react';
 import { canDeliver } from '../savedAddresses';
 
 const savedDate = (value) => value
   ? new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
   : null;
 
-export default function DeliveryAddress({ customer, branch, selectedId, onSelect, onForget, showHint }) {
+const NOTICES = {
+  expired: 'That code expired. Please try again.',
+  'link-expired': 'Your saved sign-in has expired. Please verify again.',
+  error: 'We could not start the check. Please try again in a moment.'
+};
+
+// Shown until we know who the visitor is: verify once through WhatsApp
+function Verify({ verification, whatsappNumber }) {
+  const { pending, notice, startVerifying, cancelVerifying } = verification;
+
+  if (pending) {
+    const message = encodeURIComponent(`Link catalog ${pending.code}`);
+    return (
+      <div className="verify-box">
+        <p className="verify-step">Send this code from your WhatsApp, then tap <b>Yes</b> in the reply.</p>
+        <p className="verify-code">{pending.code}</p>
+        <a className="verify-btn" href={`https://wa.me/${whatsappNumber}?text=${message}`} target="_blank" rel="noreferrer">
+          <MessageSquare size={18} /> Open WhatsApp
+        </a>
+        <p className="verify-wait"><Loader2 size={14} className="branch-spin" /> Waiting for your confirmation. Come back here afterwards.</p>
+        <button type="button" className="address-forget" onClick={cancelVerifying}>Cancel</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="verify-box">
+      {NOTICES[notice] && <p className="verify-notice">{NOTICES[notice]}</p>}
+      <button type="button" className="verify-btn verify-btn-outline" onClick={startVerifying} disabled={notice === 'starting'}>
+        <MapPin size={18} /> {notice === 'starting' ? 'Please wait…' : 'Use my saved addresses'}
+      </button>
+      <p className="verify-wait">Verify once with WhatsApp. Or just order now and share your location in the chat.</p>
+    </div>
+  );
+}
+
+export default function DeliveryAddress({ customer, branch, selectedId, onSelect, onForget, available, verification, whatsappNumber }) {
   if (!customer) {
-    return showHint
-      ? <p className="address-hint">Open this catalog from the <b>Web Catalog</b> option in our WhatsApp menu to use your saved addresses.</p>
-      : null;
+    return available ? <Verify verification={verification} whatsappNumber={whatsappNumber} /> : null;
   }
 
   return (

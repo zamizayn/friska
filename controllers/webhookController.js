@@ -35,6 +35,7 @@ const { getLaunchStatus } = require('../services/launchService');
 const { findSameAddress, buildAddressRows } = require('../utils/addressBook');
 const { pickBranchForLocation, buildBranchRows, parseBranchRef } = require('../utils/branchPicker');
 const catalogAccess = require('../services/catalogAccess');
+const catalogLinkRequests = require('../services/catalogLinkRequests');
 const { parseAddressRef, addressCoords } = require('../utils/savedAddress');
 const { parseVisualCatalogItems } = require('../utils/catalogOrder');
 
@@ -1379,6 +1380,32 @@ const sendCatalogLink = async (from, session, tenant) => {
 };
 
 // =========================
+// Handlers: "Use my saved addresses" on the web catalog
+// =========================
+const LINK_EXPIRED = '⌛ That code has expired. Go back to the catalog and tap *Use my saved addresses* again.';
+
+// The customer sent the code shown on the catalog: ask them to confirm before sharing anything
+const handleCatalogLinkCode = async (from, code, session, tenant) => {
+    if (!catalogAccess.isEnabled() || !catalogLinkRequests.claim(code, tenant.id, from)) {
+        return await sendTextMessage(from, LINK_EXPIRED, session.config);
+    }
+    await sendButtonMessage(from,
+        `🔐 *Show your saved addresses on the web catalog?*\n\nCode on your screen: *${code}*\n\nTap Yes only if *you* just tapped "Use my saved addresses". If someone sent you this code, tap No.`,
+        [{ id: `catlink_yes_${code}`, title: 'Yes, show them' }, { id: `catlink_no_${code}`, title: 'No' }],
+        session.config);
+};
+
+const handleCatalogLinkAnswer = async (from, approved, code, session, tenant) => {
+    const done = approved
+        ? catalogLinkRequests.approve(code, tenant.id, from)
+        : catalogLinkRequests.reject(code, tenant.id, from);
+    if (!done) return await sendTextMessage(from, LINK_EXPIRED, session.config);
+    await sendTextMessage(from, approved
+        ? '✅ Done! Go back to the catalog: your saved addresses are there.'
+        : 'Okay, nothing was shared. 👍', session.config);
+};
+
+// =========================
 // Handler: saved address chosen in the web catalog
 // Returns true when the order is ready for payment; false to ask for the address as usual.
 // =========================
@@ -2067,6 +2094,14 @@ const receiveWebhook = async (req, res) => {
         // ── Choosing a branch by sharing a location ───────────────────
         if (session.state === 'SELECTING_BRANCH' && message.type === 'location') {
             return await handleBranchByLocation(from, message.location, session, tenant);
+        }
+
+        // ── Web catalog verification (works from any chat state) ──────
+        const linkCode = text.match(/^\s*link catalog\s+([a-z0-9]{6})\s*$/i);
+        if (linkCode) return await handleCatalogLinkCode(from, linkCode[1].toUpperCase(), session, tenant);
+        const linkAnswer = text.match(/^catlink_(yes|no)_([a-z0-9]{6})$/i);
+        if (linkAnswer) {
+            return await handleCatalogLinkAnswer(from, linkAnswer[1].toLowerCase() === 'yes', linkAnswer[2].toUpperCase(), session, tenant);
         }
 
         // ── Visual Catalog Order ──────────────────────────────────────

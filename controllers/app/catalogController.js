@@ -1,5 +1,6 @@
 const { Tenant, Branch, Product, Category, Banner, CustomerAddress } = require('../../models');
 const catalogAccess = require('../../services/catalogAccess');
+const linkRequests = require('../../services/catalogLinkRequests');
 const { toCatalogAddress } = require('../../utils/savedAddress');
 const { getLaunchStatus } = require('../../services/launchService');
 
@@ -119,7 +120,43 @@ const getMyAddresses = async (req, res) => {
     }
 };
 
+const activeTenant = (username) => Tenant.findOne({ where: { username, isActive: true }, attributes: ['id'] });
+
+/** "Use my saved addresses": a code for the visitor to send from their own WhatsApp. */
+const createLinkRequest = async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        const tenant = await activeTenant(req.params.username);
+        if (!tenant || !catalogAccess.isEnabled()) return res.status(404).json({ error: 'Not available' });
+
+        const request = linkRequests.create(tenant.id);
+        if (!request) return res.status(429).json({ error: 'Too many requests, please try again shortly' });
+        res.status(201).json(request);
+    } catch (error) {
+        console.error('Catalog Link Request Error:', error);
+        res.status(500).json({ error: 'Could not start verification' });
+    }
+};
+
+/** Polled by the browser that made the request; hands over a catalog key once WhatsApp confirms. */
+const checkLinkRequest = async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        const tenant = await activeTenant(req.params.username);
+        if (!tenant || !catalogAccess.isEnabled()) return res.status(404).json({ error: 'Not available' });
+
+        const result = linkRequests.collect(req.body?.pollToken, tenant.id);
+        if (result.status !== 'approved') return res.json({ status: result.status });
+        res.json({ status: 'approved', key: catalogAccess.issueCatalogKey({ tenantId: tenant.id, phone: result.phone }) });
+    } catch (error) {
+        console.error('Catalog Link Status Error:', error);
+        res.status(500).json({ error: 'Could not check verification' });
+    }
+};
+
 module.exports = {
     getPublicCatalog,
-    getMyAddresses
+    getMyAddresses,
+    createLinkRequest,
+    checkLinkRequest
 };

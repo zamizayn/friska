@@ -77,7 +77,8 @@ function App() {
   const isRoot = location.pathname === '/' || location.pathname === '';
 
   // Opened from the WhatsApp link: remember the customer and clear the key from the address bar
-  const { customer, forget } = useSavedAddresses(API_BASE, isRoot ? null : username);
+  const { customer, checking, forget, ...verification } = useSavedAddresses(API_BASE, isRoot ? null : username);
+  const [addressOpen, setAddressOpen] = useState(false);
   // undefined = not chosen yet (use the suggestion); null = "share it in WhatsApp"
   const [pickedAddressId, setPickedAddressId] = useState(undefined);
 
@@ -175,6 +176,26 @@ function App() {
 
   const detailDiscount = selectedProduct ? getDiscountPercent(selectedProduct) : 0;
 
+  // The shop's WhatsApp number: where orders (and the address check) are sent
+  const whatsappNumber = data?.tenant?.whatsappSettings?.phone || '917012738756';
+
+  const addressesAvailable = !!data?.savedAddresses;
+  const forgetCustomer = () => { forget(); setPickedAddressId(undefined); };
+
+  // Offer saved addresses as soon as the catalog opens (after the branch is chosen). Skipping is
+  // remembered; a verification still in progress (the tab reloaded) reopens it.
+  const promptKey = `address_prompt_${username}`;
+  const branchReady = !!data && !needsBranch && !pickerOpen;
+  useEffect(() => {
+    if (!addressesAvailable || !branchReady || checking || customer || isCartOpen) return;
+    if (verification.pending || !readStorage(promptKey)) setAddressOpen(true);
+  }, [addressesAvailable, branchReady, checking, !!customer, !!verification.pending]);
+
+  const closeAddress = () => {
+    writeStorage(promptKey, 'seen');
+    setAddressOpen(false);
+  };
+
   const handleCheckout = () => {
     if (cart.length === 0) return;
     if (needsBranch) return setPickerOpen(true);
@@ -195,9 +216,8 @@ function App() {
     // [A<id>] names the saved address; the bot checks it belongs to the number that sends this
     if (selectedAddress) message += `\n📍 Deliver to: ${addressLine(selectedAddress)} [A${selectedAddress.id}]`;
 
-    const phoneNumber = data.tenant.whatsappSettings?.phone || '917012738756';
     const encodedMessage = encodeURIComponent(message);
-    window.open(`https://wa.me/${phoneNumber}?text=${encodedMessage}`, '_blank');
+    window.open(`https://wa.me/${whatsappNumber}?text=${encodedMessage}`, '_blank');
 
     setCart([]);
     setIsCartOpen(false);
@@ -268,6 +288,17 @@ function App() {
             <MapPin size={18} />
             <span className="branch-bar-name">{branch ? branch.name : 'No branch selected'}</span>
             <span className="branch-bar-change">{branch ? 'Change' : 'Choose'}</span>
+          </button>
+        )}
+        {addressesAvailable && !checking && (
+          <button type="button" className="branch-bar" onClick={() => setAddressOpen(true)}>
+            <Send size={18} />
+            <span className="branch-bar-name">
+              {customer
+                ? (selectedAddress ? `Deliver to: ${selectedAddress.text || 'Saved location'}` : 'Choose a delivery address')
+                : 'Use my saved addresses'}
+            </span>
+            <span className="branch-bar-change">{customer ? 'Change' : 'Verify'}</span>
           </button>
         )}
         {banners.length > 0 && (
@@ -414,8 +445,10 @@ function App() {
               branch={branch}
               selectedId={selectedAddress?.id ?? null}
               onSelect={setPickedAddressId}
-              onForget={() => { forget(); setPickedAddressId(undefined); }}
-              showHint={!customer && !!data.savedAddresses}
+              onForget={forgetCustomer}
+              available={!!data.savedAddresses}
+              verification={verification}
+              whatsappNumber={whatsappNumber}
             />
 
             <div className="checkout-footer">
@@ -469,6 +502,32 @@ function App() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {addressOpen && !pickerOpen && !isCartOpen && addressesAvailable && (
+        <div className="modal-overlay" onClick={closeAddress}>
+          <div className="modal-content address-prompt" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 className="modal-title">Delivery address</h2>
+              <button className="close-btn" onClick={closeAddress} aria-label="Close">
+                <X size={24} strokeWidth={2.5} />
+              </button>
+            </div>
+            <DeliveryAddress
+              customer={customer}
+              branch={branch}
+              selectedId={selectedAddress?.id ?? null}
+              onSelect={setPickedAddressId}
+              onForget={forgetCustomer}
+              available={addressesAvailable}
+              verification={verification}
+              whatsappNumber={whatsappNumber}
+            />
+            <button type="button" className="address-skip" onClick={closeAddress}>
+              {customer ? 'Continue shopping' : 'Skip for now'}
+            </button>
           </div>
         </div>
       )}

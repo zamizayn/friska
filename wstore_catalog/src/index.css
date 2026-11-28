@@ -2560,8 +2560,73 @@ header {
   color: #b45309;
 }
 
-.address-hint {
+/* "Use my saved addresses" */
+.verify-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
   margin: 1rem 0;
+  text-align: center;
+}
+
+.verify-step,
+.verify-wait,
+.verify-notice {
+  margin: 0;
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+.verify-notice {
+  color: #b45309;
+}
+
+.verify-code {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: 0.25em;
+}
+
+.verify-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px;
+  border: 2px solid var(--text);
+  border-radius: 14px;
+  background: var(--text);
+  color: white;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.verify-btn-outline {
+  background: white;
+  color: var(--text);
+}
+
+/* Delivery address popup shown when the catalog opens */
+.address-prompt .verify-btn-outline {
+  background: var(--text);
+  color: white;
+}
+
+.address-skip {
+  flex-shrink: 0;
+  width: 100%;
+  padding: 10px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
 }

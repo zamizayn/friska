@@ -21,6 +21,8 @@ import Landing from './components/Landing';
 import { InstallIcon } from './components/InstallPrompt';
 import BranchPicker from './components/BranchPicker';
 import { readStorage, writeStorage, loadCart } from './branches';
+import DeliveryAddress from './components/DeliveryAddress';
+import { useSavedAddresses, canDeliver, addressLine } from './savedAddresses';
 
 const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL}/api/app`
@@ -73,6 +75,11 @@ function App() {
   const username = location.pathname.split('/').pop() || 'friska';
 
   const isRoot = location.pathname === '/' || location.pathname === '';
+
+  // Opened from the WhatsApp link: remember the customer and clear the key from the address bar
+  const { customer, forget } = useSavedAddresses(API_BASE, isRoot ? null : username);
+  // undefined = not chosen yet (use the suggestion); null = "share it in WhatsApp"
+  const [pickedAddressId, setPickedAddressId] = useState(undefined);
 
   useEffect(() => {
     if (isRoot) return;
@@ -149,6 +156,10 @@ function App() {
     }).filter(Boolean));
   };
 
+  const deliverable = (customer?.addresses || []).filter(a => canDeliver(branch, a));
+  const selectedAddress = pickedAddressId === null ? null
+    : (deliverable.find(a => a.id === pickedAddressId) || deliverable[0] || null);
+
   const totalAmount = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -181,6 +192,8 @@ function App() {
     message += `\n*Total Amount: ₹${totalAmount}*`;
     // The bot reads [B<id>] to send the order to this branch
     if (branch) message += `\n\n🏪 ${branch.name} [B${branch.id}]`;
+    // [A<id>] names the saved address; the bot checks it belongs to the number that sends this
+    if (selectedAddress) message += `\n📍 Deliver to: ${addressLine(selectedAddress)} [A${selectedAddress.id}]`;
 
     const phoneNumber = data.tenant.whatsappSettings?.phone || '917012738756';
     const encodedMessage = encodeURIComponent(message);
@@ -395,6 +408,15 @@ function App() {
                 </div>
               ))}
             </div>
+
+            <DeliveryAddress
+              customer={customer}
+              branch={branch}
+              selectedId={selectedAddress?.id ?? null}
+              onSelect={setPickedAddressId}
+              onForget={() => { forget(); setPickedAddressId(undefined); }}
+              showHint={!customer && !!data.savedAddresses}
+            />
 
             <div className="checkout-footer">
               <div className="total-row">

@@ -2465,3 +2465,103 @@ header {
 @keyframes branch-spin {
   to { transform: rotate(360deg); }
 }
+
+/* Saved delivery addresses in the cart */
+.address-section {
+  margin: 1rem 0;
+  flex-shrink: 0;
+}
+
+/* The items must stay visible when the address list takes up room */
+.modal-content .cart-items-list:has(~ .address-section) {
+  flex: 0 0 auto;
+  max-height: 28vh;
+}
+
+.address-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.address-title {
+  font-weight: 700;
+}
+
+.address-forget {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.address-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 28vh;
+  overflow-y: auto;
+}
+
+.address-option {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 2px solid var(--border);
+  border-radius: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.address-option.active {
+  border-color: var(--text);
+}
+
+.address-option.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.address-option input {
+  margin-top: 3px;
+}
+
+.address-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.address-text {
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.address-meta {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.address-meta a {
+  color: inherit;
+}
+
+.address-out {
+  color: #b45309;
+}
+
+.address-hint {
+  margin: 1rem 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}

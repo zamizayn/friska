@@ -34,6 +34,9 @@ const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { getLaunchStatus } = require('../services/launchService');
 const { findSameAddress, buildAddressRows } = require('../utils/addressBook');
 const { pickBranchForLocation, buildBranchRows, parseBranchRef } = require('../utils/branchPicker');
+const catalogAccess = require('../services/catalogAccess');
+const { parseAddressRef, addressCoords } = require('../utils/savedAddress');
+const { parseVisualCatalogItems } = require('../utils/catalogOrder');
 
 // =========================
 // In-Memory State
@@ -460,7 +463,10 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
             rows: [
                 { id: 'shop', title: 'Browse Store', description: 'View categories & products' },
                 { id: 'all_products', title: 'All Products', description: 'View all items directly' },
-                { id: 'search_mode', title: 'Search Products', description: 'Find something specific 🔍' }
+                { id: 'search_mode', title: 'Search Products', description: 'Find something specific 🔍' },
+                ...(catalogAccess.isEnabled()
+                    ? [{ id: 'web_catalog', title: 'Web Catalog', description: 'Shop online with your saved addresses' }]
+                    : [])
             ]
         },
         {
@@ -1252,31 +1258,6 @@ const checkCartStock = async (userCart) => {
 };
 
 // =========================
-// Helper: Parse Visual Catalog Order Items
-// =========================
-const parseVisualCatalogItems = (messageText) => {
-    if (!messageText) return [];
-    const items = [];
-    // Pattern: [optional bullet/text] name x{quantity} - ₹{price}
-    // Anchors on "x{digits}" followed by a dash to avoid matching 'x' in product names
-    const quantityRegex = /x(\d+)\s*[-–—]/;
-    for (const line of messageText.split('\n')) {
-        if (parseBranchRef(line)) continue;   // the "branch" line of a catalog order isn't an item
-        const match = line.match(quantityRegex);
-        if (!match) continue;
-        const xIndex = line.indexOf('x');
-        if (xIndex === -1) continue;
-        // Everything before "x{digits}" is the product name
-        let name = line.substring(0, xIndex).trim();
-        // Strip leading bullets, invisible Unicode, emoji, punctuation
-        name = name.replace(/^[\s•\u200B\u200C\u200D\u2060\uFEFF🔹🔸▪️🛍️📦]+/g, '').trim();
-        const quantity = parseInt(match[1], 10);
-        if (name && quantity > 0) items.push({ name, quantity });
-    }
-    return items;
-};
-
-// =========================
 // Helper: Match catalog item to DB product
 // =========================
 const matchCatalogProduct = async (itemName, branchId, options = {}) => {
@@ -1383,6 +1364,60 @@ const handleAddressCollection = async (from, text, session, tenant) => {
     session.state = 'CHECKOUT_PAYMENT';
 
     await sendPaymentPrompt(from, session, tenant);
+};
+
+// =========================
+// Handler: personal web catalog link
+// =========================
+const sendCatalogLink = async (from, session, tenant) => {
+    if (!await checkLaunchStatus(from, session.config)) return;
+    const link = catalogAccess.catalogLink(tenant, from);
+    if (!link) return await handleHomeMenu(from, session, tenant, null);
+    await sendTextMessage(from,
+        `🛍️ *Your web catalog*\n${link}\n\nIt shows your saved addresses, so please don't forward this link.`,
+        session.config);
+};
+
+// =========================
+// Handler: saved address chosen in the web catalog
+// Returns true when the order is ready for payment; false to ask for the address as usual.
+// =========================
+const useCatalogAddress = async (from, addressId, session, tenant) => {
+    // Matched on the sender's number: a reference to anyone else's address finds nothing
+    const saved = await CustomerAddress.findOne({ where: { id: addressId, customerPhone: from } });
+    let coords = saved ? addressCoords(saved) : null;
+    if (saved && !coords) {
+        const geo = await getCoordsFromAddress(saved.address, tenant.googleMapsApiKey);
+        if (geo) coords = { latitude: geo.latitude, longitude: geo.longitude };
+    }
+    if (!coords) {
+        await sendTextMessage(from, "📍 We couldn't use that saved address. Please choose or share your location.", session.config);
+        return false;
+    }
+
+    await resolveCatalogBranch(session, tenant, coords.latitude, coords.longitude);
+    const availability = await checkDeliveryAvailability(session, coords.latitude, coords.longitude);
+    if (!availability.available) {
+        const hint = await otherBranchHint(session, tenant, coords.latitude, coords.longitude);
+        await sendTextMessage(from, `❌ Sorry, your saved address is outside our delivery radius of ${availability.deliveryRadius} km. Please select another address or add a new one.${hint}`, session.config);
+        return false;
+    }
+
+    session.address = saved.address;
+    session.formattedAddress = saved.formattedAddress;
+    session.latitude = coords.latitude;
+    session.longitude = coords.longitude;
+    // Used again: move it to the top of the saved list
+    saved.update({ updatedAt: new Date() }).catch(e => console.error('Failed to touch saved address:', e.message));
+    await logCustomerActivity(from, tenant.id, session.branchId, 'ADDRESS_PROVIDED', { address: saved.address });
+    notificationService.sendToTenant(
+        tenant.id, '🛍️ New Catalog Order',
+        `From +${from}: A Visual Catalog order with a saved address. Awaiting payment choice.`,
+        'new_order',
+        { customerPhone: from, type: 'visual_catalog', branchId: session.branchId }
+    ).catch(err => console.error('[FCM error]', err.message));
+    await sendTextMessage(from, `📍 Delivering to: ${saved.formattedAddress || saved.address}`, session.config);
+    return true;
 };
 
 // =========================
@@ -2086,6 +2121,15 @@ const receiveWebhook = async (req, res) => {
                 }
             }
 
+            // The customer may have picked a saved address in the catalog: then go straight to payment
+            const addressRef = parseAddressRef(text);
+            if (addressRef && await useCatalogAddress(from, addressRef, session, tenant)) {
+                if (!await validateShopOpen(from, session)) return;
+                session.state = 'CHECKOUT_PAYMENT';
+                await sendPaymentPrompt(from, session, tenant);
+                return;
+            }
+
             await sendAddressSelectionOrRequest(from, session, tenant, {
                 addressIdPrefix: 'cataddress_',
                 newAddressId: 'cataddress_new',
@@ -2167,6 +2211,10 @@ const receiveWebhook = async (req, res) => {
         if (menuTriggers.includes(normalizedText)) {
             await logCustomerActivity(from, tenant.id, session.branchId, 'MENU_VIEWED');
             return await handleHomeMenu(from, session, tenant, customer);
+        }
+
+        if (text === 'web_catalog' || (normalizedText === 'catalog' && catalogAccess.isEnabled())) {
+            return await sendCatalogLink(from, session, tenant);
         }
 
         // ── Specific Commands ─────────────────────────────────────────

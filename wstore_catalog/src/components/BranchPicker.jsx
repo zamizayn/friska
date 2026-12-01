@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MapPin, Navigation, X, Loader2 } from 'lucide-react';
 import { pickBranch } from '../branches';
+import { locationErrorMessage } from '../locationHelp';
 
 export default function BranchPicker({ branches, selectedId, onSelect, onClose }) {
   const [locating, setLocating] = useState(false);
@@ -18,9 +19,9 @@ export default function BranchPicker({ branches, selectedId, onSelect, onClose }
         if (match) onSelect(match.branch.id);
         else setMessage('None of our branches deliver to your location yet. You can still pick one to browse.');
       },
-      () => {
+      (error) => {
         setLocating(false);
-        setMessage('We could not read your location. Please pick a branch below.');
+        setMessage(locationErrorMessage(error, 'We could not read your location. Please pick a branch below.'));
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );

@@ -3,6 +3,7 @@ import { Navigation, Loader2, Check } from 'lucide-react';
 import { buildAddress, MAX_ACCURACY_M } from '../newAddress';
 import { pickBranch } from '../branches';
 import { canDeliver } from '../savedAddresses';
+import { locationErrorMessage } from '../locationHelp';
 
 export default function NewAddressForm({ initial, branch, branches, onSave, onCancel }) {
   const [house, setHouse] = useState(initial?.house || '');
@@ -31,9 +32,9 @@ export default function NewAddressForm({ initial, branch, branches, onSave, onCa
       },
       (error) => {
         setLocating(false);
-        setProblem(error?.code === 1
-          ? 'Location access is blocked. Allow it for this site, or share your location in WhatsApp instead.'
-          : 'We could not get your location. Please try again, or share it in WhatsApp instead.');
+        const blocked = error?.code === 1;
+        const message = locationErrorMessage(error, 'We could not get your location. Please try again, or share it in WhatsApp instead.');
+        setProblem(blocked ? `${message} You can also share your location in WhatsApp instead.` : message);
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );

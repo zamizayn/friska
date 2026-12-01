@@ -1,7 +1,8 @@
 const { Op } = require('sequelize');
-const { Customer, CustomerAddress, Order, CustomerLog, Category, Product, sequelize } = require('../models');
+const { Customer, CustomerAddress, Order, CustomerLog, Category, Product, Branch, sequelize } = require('../models');
 const { getTenantConfig } = require('../utils/tenantHelpers');
 const { sendTextMessage } = require('../services/whatsappService');
+const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes');
 
 // Orders of any status except cancelled, optionally limited to a date range
 const nonCancelledOrderCountSubquery = (dateClause = '') => `(
@@ -9,14 +10,14 @@ const nonCancelledOrderCountSubquery = (dateClause = '') => `(
     WHERE "Orders"."customerPhone" = "Customer"."phone"
       AND "Orders".status != 'cancelled'${dateClause}
 )`;
-const allTimeOrderCountSubquery = nonCancelledOrderCountSubquery();
 
 const isValidDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 const buildDateClause = (startDate, endDate) => {
     const clauses = [];
-    if (startDate) clauses.push(`"Orders"."createdAt" >= '${startDate}T00:00:00.000Z'`);
-    if (endDate) clauses.push(`"Orders"."createdAt" <= '${endDate}T23:59:59.999Z'`);
+    // The dates picked in the admin are Indian calendar days, not UTC ones
+    if (startDate) clauses.push(`"Orders"."createdAt" >= '${startDate}T00:00:00.000+05:30'`);
+    if (endDate) clauses.push(`"Orders"."createdAt" <= '${endDate}T23:59:59.999+05:30'`);
     return clauses.length ? ` AND ${clauses.join(' AND ')}` : '';
 };
 
@@ -59,10 +60,11 @@ const getAllCustomers = async (req, res) => {
         const endDate = isValidDate(req.query.endDate) ? req.query.endDate : null;
         const dateClause = buildDateClause(startDate, endDate);
 
+        // "No Orders" and "Customers with Orders" are opposites: orders that weren't cancelled,
+        // within the dates if given
         if (orderFilter === 'none') {
-            where[Op.and] = sequelize.literal(allTimeOrderCountSubquery + ' = 0');
+            where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' = 0');
         } else if (orderFilter === 'withOrders') {
-            // The opposite of "No Orders": placed at least one order (not cancelled), within the dates if given
             where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0');
         } else if (dateClause) {
             where[Op.and] = sequelize.literal(orderCountSubquery(dateClause) + ' > 0');
@@ -85,7 +87,8 @@ const getAllCustomers = async (req, res) => {
             where,
             attributes: {
                 include: [
-                    [sequelize.literal(orderCountSubquery(dateClause)), 'orderCount'],
+                    // "Customers with Orders" shows the count it filtered on, so none appear with 0 orders
+                    [sequelize.literal((orderFilter === 'withOrders' ? nonCancelledOrderCountSubquery : orderCountSubquery)(dateClause)), 'orderCount'],
                     [sequelize.literal(totalSpendSubquery(dateClause)), 'totalSpend']
                 ]
             },
@@ -94,12 +97,41 @@ const getAllCustomers = async (req, res) => {
             order
         });
 
+        const data = await attachNotes(rows.map(r => r.get({ plain: true })), req.user, {
+            phoneOf: r => r.phone, branchIdOf: r => r.branchId
+        });
+
         res.json({
-            data: rows,
+            data,
             total: count,
             page,
             totalPages: Math.ceil(count / limit)
         });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+};
+
+/** Saves (or, if blank, removes) the business's note about a customer the login can see. */
+const updateCustomerNote = async (req, res) => {
+    try {
+        const { note } = req.body || {};
+        if (note != null && typeof note !== 'string') return res.status(400).json({ error: 'note must be text' });
+
+        const customer = await Customer.findOne({ where: await req.getScope({ phone: req.params.phone }) });
+        if (!customer) return res.status(404).json({ error: 'Customer not found' });
+
+        let branchTenantId = null;
+        if (req.user.role === 'superadmin' && customer.branchId) {
+            branchTenantId = (await Branch.findByPk(customer.branchId, { attributes: ['tenantId'] }))?.tenantId;
+        }
+        const saved = await saveNote({
+            phone: customer.phone,
+            tenantId: noteTenant(req.user, branchTenantId),
+            note,
+            updatedBy: req.user.username || req.user.role
+        });
+        res.json({ customerNote: saved });
     } catch (e) {
         res.status(500).json({ error: e.message });
     }
@@ -221,5 +253,6 @@ module.exports = {
     getCustomerLogs,
     getCustomerAddresses,
     addCustomerAddress,
+    updateCustomerNote,
     broadcastMessage
 };

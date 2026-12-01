@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PackageOpen, Plus, User, MapPin, Trash2, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Minus, Tag } from 'lucide-react';
+import { PackageOpen, Plus, User, MapPin, Trash2, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Minus, Tag, StickyNote } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import DatePicker from 'react-datepicker';
@@ -83,6 +83,8 @@ export default function Orders() {
     // Delivery fee on the manual order: blank input = the branch's automatic fee, a number overrides it
     const [deliveryQuote, setDeliveryQuote] = useState(null);
     const [deliveryFeeInput, setDeliveryFeeInput] = useState('');
+    // The saved note about the customer picked in the manual order
+    const [manualNote, setManualNote] = useState(null);
     const [customerAddresses, setCustomerAddresses] = useState([]);
     const [selectedAddressId, setSelectedAddressId] = useState(null);
     const [showAddAddress, setShowAddAddress] = useState(false);
@@ -278,6 +280,7 @@ export default function Orders() {
     };
 
     const handlePhoneSearch = (phone) => {
+        setManualNote(null);
         setFormData({ ...formData, customerPhone: phone, customerName: '' });
 
         if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
@@ -301,6 +304,7 @@ export default function Orders() {
     };
 
     const selectCustomer = (customer) => {
+        setManualNote(customer.customerNote || null);
         setFormData({ ...formData, customerPhone: customer.phone, customerName: customer.name, address: '', formattedAddress: '', deliveryLatitude: null, deliveryLongitude: null });
         setCustomerSearchOpen(false);
         setSelectedAddressId(null);
@@ -406,7 +410,7 @@ export default function Orders() {
         setFormData(blankOrder(branchStepShown ? '' : branchId));
         setBranchChoice(branchStepShown ? branchId : '');
         setCustomerAddresses([]); setSelectedAddressId(null); setShowAddAddress(false); setNewAddressText('');
-        setProductSearch(''); setProductCategory('all'); setDeliveryFeeInput(''); setDeliveryQuote(null);
+        setProductSearch(''); setProductCategory('all'); setDeliveryFeeInput(''); setDeliveryQuote(null); setManualNote(null);
         setProducts([]);
         if (branchStepShown) {
             setOrderStep(0);
@@ -719,6 +723,12 @@ export default function Orders() {
                                         )}
                                     </div>
                                     <div style={{ fontSize: '13px', color: 'var(--text-main)', marginTop: '2px' }}>{order.customerPhone}</div>
+                                    {order.customerNote && (
+                                        <div title={order.customerNote} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', maxWidth: '200px', padding: '3px 8px', borderRadius: '8px', background: '#fef9c3', color: '#854d0e', fontSize: '11px', fontWeight: 600 }}>
+                                            <StickyNote size={12} style={{ flexShrink: 0 }} />
+                                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{order.customerNote}</span>
+                                        </div>
+                                    )}
                                     {(order.formattedAddress || order.address) && (
                                         <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={order.formattedAddress || order.address}>
                                             📍 {order.formattedAddress || order.address}
@@ -1033,6 +1043,12 @@ export default function Orders() {
                                             </div>
                                         )}
                                     </div>
+                                    {manualNote && (
+                                        <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', marginBottom: '20px', padding: '10px 12px', borderRadius: '10px', background: '#fef9c3', color: '#854d0e', fontSize: '13px' }}>
+                                            <StickyNote size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+                                            <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><b>Customer note:</b> {manualNote}</span>
+                                        </div>
+                                    )}
                                     <div className="input-group">
                                         <label>Customer Name</label>
                                         <input type="text" placeholder="e.g. John Doe" value={formData.customerName} onChange={e => setFormData({ ...formData, customerName: e.target.value })} required />
@@ -1344,6 +1360,16 @@ export default function Orders() {
                                 <span style={{ fontWeight: 600 }}>{format(new Date(viewingOrder.createdAt), 'hh:mm a')}</span>
                             </div>
                         </div>
+
+                        {viewingOrder.customerNote && (
+                            <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', marginBottom: '20px', padding: '12px 16px', borderRadius: '12px', background: '#fef9c3', color: '#854d0e', border: '1px solid #fde047' }}>
+                                <StickyNote size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+                                <div>
+                                    <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase' }}>Customer note</div>
+                                    <div style={{ fontSize: '14px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{viewingOrder.customerNote}</div>
+                                </div>
+                            </div>
+                        )}
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '24px' }}>
                             <div>

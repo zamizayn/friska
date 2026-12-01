@@ -6,6 +6,7 @@ const { generateInvoice } = require('../services/invoiceService');
 const { generateOrdersReport } = require('../services/orderExportService');
 const orderService = require('../services/orderService');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
+const { attachNotes } = require('../services/customerNotes');
 const fs = require('fs');
 
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
@@ -142,7 +143,7 @@ const getAllOrders = async (req, res) => {
             where,
             include: [
                 { model: Customer, as: 'customer', attributes: ['name'] },
-                { model: Branch, as: 'branch', attributes: ['id', 'name', 'latitude', 'longitude'] },
+                { model: Branch, as: 'branch', attributes: ['id', 'name', 'latitude', 'longitude', 'tenantId'] },
                 { model: DeliveryBoy, as: 'deliveryBoy', attributes: ['id', 'name', 'phone', 'status'] }
             ],
             limit,
@@ -176,8 +177,13 @@ const getAllOrders = async (req, res) => {
                 : await Order.sum('discountAmount', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' } } }) || 0
         };
 
+        // The business's note about each customer, shown alongside their orders
+        const data = await attachNotes(dataWithDistance, req.user, {
+            phoneOf: o => o.customerPhone, branchTenantOf: o => o.branch?.tenantId
+        });
+
         res.json({
-            data: dataWithDistance,
+            data,
             total: count,
             page: parseInt(page),
             totalPages: Math.ceil(count / limit),

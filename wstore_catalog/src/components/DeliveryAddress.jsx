@@ -1,5 +1,7 @@
-import { MapPin, MessageSquare, Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { MapPin, MessageSquare, Loader2, Plus } from 'lucide-react';
 import { canDeliver } from '../savedAddresses';
+import NewAddressForm from './NewAddressForm';
 
 const savedDate = (value) => value
   ? new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
@@ -36,52 +38,98 @@ function Verify({ verification, whatsappNumber }) {
       <button type="button" className="verify-btn verify-btn-outline" onClick={startVerifying} disabled={notice === 'starting'}>
         <MapPin size={18} /> {notice === 'starting' ? 'Please wait…' : 'Use my saved addresses'}
       </button>
-      <p className="verify-wait">Verify once with WhatsApp. Or just order now and share your location in the chat.</p>
+      <p className="verify-wait">Verify once with WhatsApp to see addresses you used before.</p>
     </div>
   );
 }
 
-export default function DeliveryAddress({ customer, branch, selectedId, onSelect, onForget, available, verification, whatsappNumber }) {
-  if (!customer) {
-    return available ? <Verify verification={verification} whatsappNumber={whatsappNumber} /> : null;
+function AddressOption({ address, label, selected, reachable, onSelect, children }) {
+  return (
+    <label className={`address-option ${selected ? 'active' : ''} ${reachable ? '' : 'disabled'}`}>
+      <input type="radio" name="delivery-address" checked={selected} disabled={!reachable} onChange={onSelect} />
+      <span className="address-body">
+        <span className="address-text">{address.text || label}</span>
+        <span className="address-meta">
+          {children}
+          <a href={`https://maps.google.com/?q=${address.latitude},${address.longitude}`} target="_blank" rel="noreferrer">
+            <MapPin size={12} /> View map
+          </a>
+          {!reachable && <span className="address-out"> · Outside this branch's delivery area</span>}
+        </span>
+      </span>
+    </label>
+  );
+}
+
+export default function DeliveryAddress({
+  customer, branch, branches, selectedId, onSelect, onForget, available, verification, whatsappNumber,
+  newAddress, onSaveNewAddress, onRemoveNewAddress, onEditingChange
+}) {
+  const [editing, setEditing] = useState(false);
+
+  // Lets the cart hold the order while the form is open (and release it if this closes)
+  useEffect(() => {
+    onEditingChange?.(editing);
+    return () => onEditingChange?.(false);
+  }, [editing]);
+
+  if (editing) {
+    return (
+      <div className="address-section">
+        <NewAddressForm
+          initial={newAddress}
+          branch={branch}
+          branches={branches}
+          onSave={(address) => { onSaveNewAddress(address); setEditing(false); }}
+          onCancel={() => { onSelect(null); setEditing(false); }}
+        />
+      </div>
+    );
   }
+
+  const saved = customer?.addresses || [];
 
   return (
     <div className="address-section">
       <div className="address-header">
         <span className="address-title">Delivery address</span>
-        <button type="button" className="address-forget" onClick={onForget}>
-          Not you? (••••{customer.phoneHint})
-        </button>
+        {customer && (
+          <button type="button" className="address-forget" onClick={onForget}>
+            Not you? (••••{customer.phoneHint})
+          </button>
+        )}
       </div>
 
+      {!customer && available && <Verify verification={verification} whatsappNumber={whatsappNumber} />}
+
       <div className="address-list">
-        {customer.addresses.map((address, index) => {
-          const reachable = canDeliver(branch, address);
-          return (
-            <label key={address.id} className={`address-option ${selectedId === address.id ? 'active' : ''} ${reachable ? '' : 'disabled'}`}>
-              <input type="radio" name="delivery-address" checked={selectedId === address.id} disabled={!reachable} onChange={() => onSelect(address.id)} />
-              <span className="address-body">
-                <span className="address-text">{address.text || `Saved location ${index + 1}`}</span>
-                <span className="address-meta">
-                  {savedDate(address.savedOn) && <>Used {savedDate(address.savedOn)} · </>}
-                  <a href={`https://maps.google.com/?q=${address.latitude},${address.longitude}`} target="_blank" rel="noreferrer">
-                    <MapPin size={12} /> View map
-                  </a>
-                  {!reachable && <span className="address-out"> · Outside this branch's delivery area</span>}
-                </span>
-              </span>
-            </label>
-          );
-        })}
-        <label className={`address-option ${selectedId === null ? 'active' : ''}`}>
-          <input type="radio" name="delivery-address" checked={selectedId === null} onChange={() => onSelect(null)} />
-          <span className="address-body">
-            <span className="address-text">A different address</span>
-            <span className="address-meta">Share your location in WhatsApp after sending the order</span>
-          </span>
-        </label>
+        {newAddress && (
+          <div className="address-new-item">
+            <AddressOption address={newAddress} selected={selectedId === 'new'} reachable={canDeliver(branch, newAddress)} onSelect={() => onSelect('new')}>
+              New ·{' '}
+            </AddressOption>
+            <div className="address-actions">
+              <button type="button" className="address-forget" onClick={() => setEditing(true)}>Edit</button>
+              <button type="button" className="address-forget" onClick={onRemoveNewAddress}>Remove</button>
+            </div>
+          </div>
+        )}
+        {saved.map((address, index) => (
+          <AddressOption key={address.id} address={address} label={`Saved location ${index + 1}`} selected={selectedId === address.id}
+            reachable={canDeliver(branch, address)} onSelect={() => onSelect(address.id)}>
+            {savedDate(address.savedOn) && <>Used {savedDate(address.savedOn)} · </>}
+          </AddressOption>
+        ))}
       </div>
+
+      {!newAddress && (
+        <button type="button" className="address-add" onClick={() => setEditing(true)}>
+          <Plus size={18} /> Add new address
+        </button>
+      )}
+      {selectedId === null && (
+        <p className="new-address-note">No address selected: we'll ask for your location in WhatsApp after you send the order.</p>
+      )}
     </div>
   );
 }

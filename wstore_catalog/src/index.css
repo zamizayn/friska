@@ -2674,3 +2674,173 @@ header {
     padding: 0.2rem;
   }
 }
+
+/* Adding a new address */
+.address-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px;
+  border: 2px dashed var(--border);
+  border-radius: 14px;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.address-new-item {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.address-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+}
+
+.new-address {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.new-address-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.new-address-field input {
+  width: 100%;
+  padding: 12px;
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  font: inherit;
+  /* 16px or more stops iPhones zooming in when the field is focused */
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.new-address-note,
+.new-address-error {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.new-address-error {
+  color: #b45309;
+}
+
+.address-list:empty {
+  display: none;
+}
+
+.checkout-footer .whatsapp-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* "Change" in the top bars looks like a button, not a link */
+.branch-bar-change {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 7px 10px 7px 14px;
+  border-radius: 999px;
+  background: #0b1c33;
+  color: white;
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+
+/* The delivery address bar stands out from the rest of the page */
+.address-bar {
+  padding: 12px;
+  border: 2px solid #16a34a;
+  background: #f0fdf4;
+  box-shadow: 0 6px 18px rgba(22, 163, 74, 0.18);
+}
+
+.address-bar-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #16a34a;
+  color: white;
+}
+
+.address-bar-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+}
+
+.address-bar-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #15803d;
+}
+
+.address-bar .branch-bar-name {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.address-bar .branch-bar-change {
+  background: #16a34a;
+  box-shadow: 0 4px 10px rgba(22, 163, 74, 0.35);
+}
+
+.address-continue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 8px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 15px;
+  border: none;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #16a34a, #22c55e);
+  color: white;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+  box-shadow: 0 10px 22px rgba(22, 163, 74, 0.35);
+  cursor: pointer;
+}
+
+.address-continue:active {
+  transform: scale(0.98);
+}
+
+/* The popup already has the heading */
+.address-prompt .address-header {
+  justify-content: flex-end;
+}
+
+.address-prompt .address-header > .address-title {
+  display: none;
+}

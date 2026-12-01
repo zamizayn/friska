@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Send, Users, CheckSquare, Square, MessageSquare, History, ShoppingBag, X, User, Search, Clock } from 'lucide-react';
+import { Send, Users, CheckSquare, Square, MessageSquare, History, ShoppingBag, X, User, Search, Clock, StickyNote } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 
@@ -23,6 +23,10 @@ export default function Customers() {
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
+    // The customer whose note is being edited, and the text in the box
+    const [noteCustomer, setNoteCustomer] = useState(null);
+    const [noteText, setNoteText] = useState('');
+    const [savingNote, setSavingNote] = useState(false);
     const navigate = useNavigate();
 
     const fetchCustomers = async (page = 1) => {
@@ -38,6 +42,30 @@ export default function Customers() {
         const result = await res.json();
         setCustomers(result.data);
         setPagination({ page: result.page, totalPages: result.totalPages, total: result.total || 0 });
+    };
+
+    const openNote = (customer) => {
+        setNoteCustomer(customer);
+        setNoteText(customer.customerNote || '');
+    };
+
+    const saveNote = async (text) => {
+        setSavingNote(true);
+        try {
+            const res = await fetch(`${API_ENDPOINTS.CUSTOMERS}/${noteCustomer.phone}/note`, {
+                method: 'PUT',
+                headers: getHeaders(),
+                body: JSON.stringify({ note: text })
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(body.error || 'Failed to save the note');
+            setCustomers(list => list.map(c => c.phone === noteCustomer.phone ? { ...c, customerNote: body.customerNote } : c));
+            setNoteCustomer(null);
+        } catch (e) {
+            alert(e.message);
+        } finally {
+            setSavingNote(false);
+        }
     };
 
     const fetchHistory = async (customer, page = 1) => {
@@ -167,6 +195,7 @@ export default function Customers() {
                         style={{ height: '40px', padding: '0 12px', borderRadius: '10px', border: '1px solid var(--border-color)', fontSize: '14px', background: 'white', cursor: 'pointer' }}
                     >
                         <option value="all">All Customers</option>
+                        <option value="withOrders">Customers with Orders</option>
                         <option value="most">Most Orders First</option>
                         <option value="least">Least Orders First</option>
                         <option value="spend">Highest Spend</option>
@@ -272,6 +301,12 @@ export default function Customers() {
                                             <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>+{cust.phone}</div>
                                             <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>{cust.orderCount} order{cust.orderCount !== 1 ? 's' : ''}</div>
                                             <div style={{ fontSize: '11px', color: 'var(--accent)', marginTop: '2px', fontWeight: 700 }}>₹{Number(cust.totalSpend || 0).toFixed(0)} spent</div>
+                                            {cust.customerNote && (
+                                                <div title={cust.customerNote} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px', maxWidth: '360px', padding: '4px 8px', borderRadius: '8px', background: '#fef9c3', color: '#854d0e', fontSize: '12px' }}>
+                                                    <StickyNote size={12} style={{ flexShrink: 0 }} />
+                                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cust.customerNote}</span>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 </td>
@@ -285,6 +320,9 @@ export default function Customers() {
                                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
                                         <button className="btn-outline" style={{ padding: '8px' }} onClick={(e) => { e.stopPropagation(); setSelectedPhones([cust.phone]); setModalOpen(true); }} title="Send Message">
                                             <MessageSquare size={16} />
+                                        </button>
+                                        <button className="btn-outline" style={{ padding: '8px', ...(cust.customerNote ? { background: '#fef9c3', color: '#854d0e' } : {}) }} onClick={(e) => { e.stopPropagation(); openNote(cust); }} title={cust.customerNote ? 'Edit note' : 'Add note'}>
+                                            <StickyNote size={16} />
                                         </button>
                                         <button className="btn-outline" style={{ padding: '8px' }} onClick={(e) => { e.stopPropagation(); fetchLogs(cust); }} title="Activity Logs">
                                             <History size={16} />
@@ -433,6 +471,43 @@ export default function Customers() {
 
                         <div style={{ marginTop: '32px' }}>
                             <button className="btn-primary" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setHistoryOpen(false)}>Done</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {noteCustomer && (
+                <div className="modal-overlay active">
+                    <div className="modal" style={{ maxWidth: '480px', width: '92%' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                            <div>
+                                <h3 style={{ margin: 0 }}>Customer Note</h3>
+                                <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>{noteCustomer.name || 'Anonymous User'} · +{noteCustomer.phone}</p>
+                            </div>
+                            <button className="btn-outline" style={{ border: 'none', padding: '4px' }} onClick={() => setNoteCustomer(null)}>✕</button>
+                        </div>
+                        <div className="input-group">
+                            <textarea
+                                autoFocus
+                                rows={5}
+                                maxLength={1000}
+                                placeholder="e.g. Prefers skinless cuts. Call before delivery."
+                                value={noteText}
+                                onChange={e => setNoteText(e.target.value)}
+                                style={{ width: '100%', resize: 'vertical' }}
+                            />
+                            <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '6px 0 0' }}>
+                                Visible only to your team, here and on this customer's orders. {noteText.length}/1000
+                            </p>
+                        </div>
+                        <div className="modal-actions" style={{ marginTop: '16px' }}>
+                            {noteCustomer.customerNote && (
+                                <button type="button" className="btn-outline" style={{ color: 'var(--danger)' }} disabled={savingNote} onClick={() => saveNote('')}>Remove</button>
+                            )}
+                            <button type="button" className="btn-outline" style={{ flex: 1 }} onClick={() => setNoteCustomer(null)}>Cancel</button>
+                            <button type="button" className="btn-primary" style={{ flex: 2, justifyContent: 'center' }} disabled={savingNote || (!noteText.trim() && !noteCustomer.customerNote)} onClick={() => saveNote(noteText)}>
+                                {savingNote ? 'Saving...' : 'Save Note'}
+                            </button>
                         </div>
                     </div>
                 </div>

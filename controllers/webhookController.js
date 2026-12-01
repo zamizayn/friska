@@ -36,7 +36,7 @@ const { findSameAddress, buildAddressRows } = require('../utils/addressBook');
 const { pickBranchForLocation, buildBranchRows, parseBranchRef } = require('../utils/branchPicker');
 const catalogAccess = require('../services/catalogAccess');
 const catalogLinkRequests = require('../services/catalogLinkRequests');
-const { parseAddressRef, addressCoords } = require('../utils/savedAddress');
+const { parseAddressRef, parseNewAddress, addressCoords } = require('../utils/savedAddress');
 const { parseVisualCatalogItems } = require('../utils/catalogOrder');
 
 // =========================
@@ -370,12 +370,13 @@ const findNearestBranch = async (tenantId, latitude, longitude) => {
 // =========================
 // Helper: Save & Confirm Address
 // =========================
-const saveCustomerAddress = async (from, text, formattedAddress, latitude, longitude) => {
+// `details` is set when the customer typed the address (web catalog), as opposed to only sharing a location
+const saveCustomerAddress = async (from, text, formattedAddress, latitude, longitude, details = null) => {
     try {
         // A shared GPS location is never byte-identical twice, so match by text or by distance (50 m)
         // and reuse that address, moving it to the top of the list, instead of adding a row per order.
         const existing = await CustomerAddress.findAll({ where: { customerPhone: from } });
-        const same = findSameAddress(existing, { address: text, latitude, longitude });
+        const same = findSameAddress(existing, { address: text, latitude, longitude, details });
         if (same) {
             await same.update({
                 address: text,
@@ -1448,6 +1449,38 @@ const useCatalogAddress = async (from, addressId, session, tenant) => {
 };
 
 // =========================
+// Handler: new address entered in the web catalog
+// Returns true when the order is ready for payment; false to ask for the address as usual.
+// =========================
+const useNewCatalogAddress = async (from, entered, session, tenant) => {
+    const { details, latitude, longitude } = entered;
+    await resolveCatalogBranch(session, tenant, latitude, longitude);
+    const availability = await checkDeliveryAvailability(session, latitude, longitude);
+    if (!availability.available) {
+        const hint = await otherBranchHint(session, tenant, latitude, longitude);
+        await sendTextMessage(from, `❌ Sorry, that address is outside our delivery radius of ${availability.deliveryRadius} km. Please select another address or add a new one.${hint}`, session.config);
+        return false;
+    }
+
+    // Stored like a shared location (map link) with the typed details as the readable address
+    const mapLink = `https://maps.google.com/?q=${latitude},${longitude}`;
+    session.address = mapLink;
+    session.formattedAddress = details;
+    session.latitude = latitude;
+    session.longitude = longitude;
+    await saveCustomerAddress(from, mapLink, details, latitude, longitude, details);
+    await logCustomerActivity(from, tenant.id, session.branchId, 'ADDRESS_PROVIDED', { address: details });
+    notificationService.sendToTenant(
+        tenant.id, '🛍️ New Catalog Order',
+        `From +${from}: A Visual Catalog order with a new address. Awaiting payment choice.`,
+        'new_order',
+        { customerPhone: from, type: 'visual_catalog', branchId: session.branchId }
+    ).catch(err => console.error('[FCM error]', err.message));
+    await sendTextMessage(from, `📍 Delivering to: ${details}`, session.config);
+    return true;
+};
+
+// =========================
 // Helper: which branch takes a web catalog order
 // =========================
 const resolveCatalogBranch = async (session, tenant, lat, lng) => {
@@ -2156,9 +2189,14 @@ const receiveWebhook = async (req, res) => {
                 }
             }
 
-            // The customer may have picked a saved address in the catalog: then go straight to payment
-            const addressRef = parseAddressRef(text);
-            if (addressRef && await useCatalogAddress(from, addressRef, session, tenant)) {
+            // The customer may have entered a new address or picked a saved one in the catalog: then go
+            // straight to payment. (`message.text.body` keeps the capitals; `text` is lowercased.)
+            const entered = parseNewAddress(message.text?.body);
+            const addressRef = entered ? null : parseAddressRef(text);
+            const addressReady = entered
+                ? await useNewCatalogAddress(from, entered, session, tenant)
+                : !!addressRef && await useCatalogAddress(from, addressRef, session, tenant);
+            if (addressReady) {
                 if (!await validateShopOpen(from, session)) return;
                 session.state = 'CHECKOUT_PAYMENT';
                 await sendPaymentPrompt(from, session, tenant);

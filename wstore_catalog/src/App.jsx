@@ -23,6 +23,7 @@ import BranchPicker from './components/BranchPicker';
 import { readStorage, writeStorage, loadCart } from './branches';
 import DeliveryAddress from './components/DeliveryAddress';
 import { useSavedAddresses, canDeliver, addressLine } from './savedAddresses';
+import { loadNewAddress, storeNewAddress, newAddressLines, alreadySaved } from './newAddress';
 
 const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL}/api/app`
@@ -79,8 +80,12 @@ function App() {
   // Opened from the WhatsApp link: remember the customer and clear the key from the address bar
   const { customer, checking, forget, ...verification } = useSavedAddresses(API_BASE, isRoot ? null : username);
   const [addressOpen, setAddressOpen] = useState(false);
-  // undefined = not chosen yet (use the suggestion); null = "share it in WhatsApp"
+  // undefined = not chosen yet (use the suggestion); null = "share it in WhatsApp"; 'new' = the one added here
   const [pickedAddressId, setPickedAddressId] = useState(undefined);
+  const [newAddress, setNewAddress] = useState(null);
+  useEffect(() => { setNewAddress(isRoot ? null : loadNewAddress(username)); }, [username, isRoot]);
+  // True while the new-address form is open: the order waits, so it can't go to another address
+  const [editingAddress, setEditingAddress] = useState(false);
 
   useEffect(() => {
     if (isRoot) return;
@@ -157,9 +162,24 @@ function App() {
     }).filter(Boolean));
   };
 
-  const deliverable = (customer?.addresses || []).filter(a => canDeliver(branch, a));
+  // The address added here, unless the server already lists it
+  const addedAddress = newAddress && !alreadySaved(newAddress, customer?.addresses) ? newAddress : null;
+  // Suggest the most recent saved address the branch delivers to, else the one added here
+  const deliverable = [...(customer?.addresses || []), ...(addedAddress ? [addedAddress] : [])]
+    .filter(a => canDeliver(branch, a));
   const selectedAddress = pickedAddressId === null ? null
     : (deliverable.find(a => a.id === pickedAddressId) || deliverable[0] || null);
+
+  const saveNewAddress = (address) => {
+    storeNewAddress(username, address);
+    setNewAddress(address);
+    setPickedAddressId('new');
+  };
+  const removeNewAddress = () => {
+    storeNewAddress(username, null);
+    setNewAddress(null);
+    setPickedAddressId(undefined);
+  };
 
   const totalAmount = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -180,7 +200,8 @@ function App() {
   const whatsappNumber = data?.tenant?.whatsappSettings?.phone || '917012738756';
 
   const addressesAvailable = !!data?.savedAddresses;
-  const forgetCustomer = () => { forget(); setPickedAddressId(undefined); };
+  // "Not you?" also clears the address added on this device
+  const forgetCustomer = () => { forget(); removeNewAddress(); };
 
   // Offer saved addresses as soon as the catalog opens (after the branch is chosen). Skipping is
   // remembered; a verification still in progress (the tab reloaded) reopens it.
@@ -199,6 +220,7 @@ function App() {
   const handleCheckout = () => {
     if (cart.length === 0) return;
     if (needsBranch) return setPickerOpen(true);
+    if (editingAddress) return;
 
     if (data && !data.launched) {
       setShowLaunchMessage(true);
@@ -214,7 +236,9 @@ function App() {
     // The bot reads [B<id>] to send the order to this branch
     if (branch) message += `\n\n🏪 ${branch.name} [B${branch.id}]`;
     // [A<id>] names the saved address; the bot checks it belongs to the number that sends this
-    if (selectedAddress) message += `\n📍 Deliver to: ${addressLine(selectedAddress)} [A${selectedAddress.id}]`;
+    // A new address travels with the order itself (marked [N]) and the bot saves it
+    if (selectedAddress?.id === 'new') message += newAddressLines(selectedAddress);
+    else if (selectedAddress) message += `\n📍 Deliver to: ${addressLine(selectedAddress)} [A${selectedAddress.id}]`;
 
     const encodedMessage = encodeURIComponent(message);
     window.open(`https://wa.me/${whatsappNumber}?text=${encodedMessage}`, '_blank');
@@ -290,15 +314,20 @@ function App() {
             <span className="branch-bar-change">{branch ? 'Change' : 'Choose'}</span>
           </button>
         )}
-        {addressesAvailable && !checking && (
-          <button type="button" className="branch-bar" onClick={() => setAddressOpen(true)}>
-            <Send size={18} />
-            <span className="branch-bar-name">
-              {customer
-                ? (selectedAddress ? `Deliver to: ${selectedAddress.text || 'Saved location'}` : 'Choose a delivery address')
-                : 'Use my saved addresses'}
+        {(addressesAvailable || selectedAddress) && !checking && (
+          <button type="button" className="branch-bar address-bar" onClick={() => setAddressOpen(true)}>
+            <span className="address-bar-icon"><Send size={18} /></span>
+            <span className="address-bar-text">
+              <span className="address-bar-label">{selectedAddress ? 'Deliver to' : 'Delivery address'}</span>
+              <span className="branch-bar-name">
+                {selectedAddress
+                  ? (selectedAddress.text || 'Saved location')
+                  : (customer ? 'Choose a delivery address' : 'Use my saved addresses')}
+              </span>
             </span>
-            <span className="branch-bar-change">{customer ? 'Change' : 'Verify'}</span>
+            <span className="branch-bar-change">
+              {selectedAddress ? 'Change' : customer ? 'Choose' : 'Add'} <ChevronRight size={14} strokeWidth={3} />
+            </span>
           </button>
         )}
         {banners.length > 0 && (
@@ -450,7 +479,12 @@ function App() {
                 onForget={forgetCustomer}
                 available={!!data.savedAddresses}
                 verification={verification}
+                branches={branches}
+                newAddress={addedAddress}
+                onSaveNewAddress={saveNewAddress}
+                onRemoveNewAddress={removeNewAddress}
                 whatsappNumber={whatsappNumber}
+                onEditingChange={setEditingAddress}
               />
             </div>
 
@@ -462,9 +496,10 @@ function App() {
               <button
                 className="whatsapp-btn"
                 onClick={handleCheckout}
+                disabled={editingAddress}
               >
                 <Send size={22} strokeWidth={2.5} />
-                Confirm Order
+                {editingAddress ? 'Save the address first' : 'Confirm Order'}
               </button>
             </div>
           </div>
@@ -509,7 +544,7 @@ function App() {
         </div>
       )}
 
-      {addressOpen && !pickerOpen && !isCartOpen && addressesAvailable && (
+      {addressOpen && !pickerOpen && !isCartOpen && (
         <div className="modal-overlay" onClick={closeAddress}>
           <div className="modal-content address-prompt" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
@@ -527,12 +562,20 @@ function App() {
                 onForget={forgetCustomer}
                 available={addressesAvailable}
                 verification={verification}
+                branches={branches}
+                newAddress={addedAddress}
+                onSaveNewAddress={saveNewAddress}
+                onRemoveNewAddress={removeNewAddress}
                 whatsappNumber={whatsappNumber}
               />
             </div>
-            <button type="button" className="address-skip" onClick={closeAddress}>
-              {customer ? 'Continue shopping' : 'Skip for now'}
-            </button>
+            {customer || selectedAddress ? (
+              <button type="button" className="address-continue" onClick={closeAddress}>
+                <ShoppingBag size={18} /> Continue shopping <ChevronRight size={18} strokeWidth={3} />
+              </button>
+            ) : (
+              <button type="button" className="address-skip" onClick={closeAddress}>Skip for now</button>
+            )}
           </div>
         </div>
       )}

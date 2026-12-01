@@ -1,5 +1,5 @@
 const { parseBranchRef } = require('./branchPicker');
-const { parseAddressRef } = require('./savedAddress');
+const { parseAddressRef, isNewAddressLine } = require('./savedAddress');
 
 /** Reads the items from a web catalog order message: [{ name, quantity }]. */
 const parseVisualCatalogItems = (messageText) => {
@@ -10,7 +10,8 @@ const parseVisualCatalogItems = (messageText) => {
     // "1 Box") doesn't cut it short
     const itemRegex = /^(.*)x(\d+)\s*[-–—]/;
     for (const line of messageText.split('\n')) {
-        if (parseBranchRef(line) || parseAddressRef(line)) continue;   // branch / address lines aren't items
+        // branch and address lines aren't items
+        if (parseBranchRef(line) || parseAddressRef(line) || isNewAddressLine(line)) continue;
         const match = line.match(itemRegex);
         if (!match) continue;
         let name = match[1].trim();

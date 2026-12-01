@@ -7,6 +7,7 @@ router.get('/:phone/orders', customerController.getCustomerOrders);
 router.get('/:phone/logs', customerController.getCustomerLogs);
 router.get('/:phone/addresses', customerController.getCustomerAddresses);
 router.post('/:phone/addresses', customerController.addCustomerAddress);
+router.put('/:phone/note', customerController.updateCustomerNote);
 router.post('/broadcast', customerController.broadcastMessage);
 
 module.exports = router;

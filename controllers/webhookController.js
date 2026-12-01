@@ -248,11 +248,46 @@ const checkLaunchStatus = async (from, config) => {
 };
 
 // =========================
+// Helpers: the delivery location of the order being placed
+// The coordinates stay until another address is chosen, so the fee shown is the fee charged.
+// =========================
+// While the bot waits for an address, typed text is not a location
+const ADDRESS_STATES = ['CHECKOUT_ADDRESS', 'CHECKOUT_ADDRESS_SELECT', 'CATALOG_ORDER_ADDRESS', 'CATALOG_ORDER_ADDRESS_SELECT'];
+
+const clearDeliveryLocation = (session) => {
+    session.latitude = null;
+    session.longitude = null;
+    session.formattedAddress = null;
+    session.pendingAddress = null;
+};
+
+// Distance pricing can't be worked out (nor the radius checked) without the customer's location
+const needsLocationForFee = (branch, session) => {
+    const config = branch?.deliveryFeeConfig;
+    return !!(config && config.enabled !== false && config.mode !== 'order' && config.distanceSlabs
+        && branch.latitude != null && branch.longitude != null
+        && (session.latitude == null || session.longitude == null));
+};
+
+const askLocationForFee = async (from, session) => {
+    // Keep the written address, to attach it to the location they share
+    const written = session.formattedAddress
+        || (/^https?:/i.test(session.address || '') || session.address === 'N/A' ? null : session.address);
+    session.pendingAddress = written || null;
+    session.state = 'CHECKOUT_ADDRESS';
+    await sendLocationRequest(from,
+        '📍 We need your location to work out the delivery fee and check that we deliver there. Please share it.',
+        session.config);
+};
+
+// =========================
 // Helper: Address Selection Flow
 // Shared between normal checkout and catalog checkout.
 // =========================
 const sendAddressSelectionOrRequest = async (from, session, tenant, { addressIdPrefix, newAddressId, nextState }) => {
     if (!await checkLaunchStatus(from, session.config)) return;
+    // A new address is being chosen: forget the previous location
+    clearDeliveryLocation(session);
     const addresses = await CustomerAddress.findAll({ where: { customerPhone: from }, order: [['updatedAt', 'DESC']] });
     const askForLocation = async () => {
         session.state = nextState;
@@ -1198,6 +1233,7 @@ const handleQuantitySelection = async (from, text, session) => {
         if (!await checkLaunchStatus(from, session.config)) return;
         // Buy Now — replace cart, skip to address
         carts[from] = [{ id: product.id, name: product.name, price: product.price, quantity: qty }];
+        clearDeliveryLocation(session);
         session.state = 'CHECKOUT_ADDRESS';
         await sendLocationRequest(from, `📍 Enter delivery address for ${qty}x ${product.name}`, session.config);
     }
@@ -1357,12 +1393,21 @@ const handleAddressCollection = async (from, text, session, tenant) => {
         return;
     }
 
+    const written = session.pendingAddress || null;
+    session.pendingAddress = null;
+
     session.latitude = lat;
     session.longitude = lng;
-    session.formattedAddress = formattedAddress;
+    session.formattedAddress = written || formattedAddress;
     session.address = text;
 
-    await saveCustomerAddress(from, text, formattedAddress, lat, lng);
+    if (written) {
+        // The saved address had no location: remember it now, so we don't have to ask again
+        await CustomerAddress.update({ latitude: lat, longitude: lng },
+            { where: { customerPhone: from, formattedAddress: written, latitude: null } })
+            .catch(e => console.error('Failed to add the location to a saved address:', e.message));
+    }
+    await saveCustomerAddress(from, text, session.formattedAddress, lat, lng, written);
     session.state = 'CHECKOUT_PAYMENT';
 
     await sendPaymentPrompt(from, session, tenant);
@@ -1519,10 +1564,12 @@ const parseCatalogOrderTotal = (text) => {
 // =========================
 // Helper: Ask for payment method, showing the delivery fee when one applies
 // =========================
-const sendPaymentPrompt = async (from, session, tenant) => {
+const sendPaymentPrompt = async (from, session, tenant, { reminder = false } = {}) => {
     let msg = getTenantMessage(tenant, 'paymentMethodMessage', '💳 How would you like to pay?');
+    if (reminder) msg = `Please tap a button below to place your order.\n\n${msg}`;
     try {
         const branch = await Branch.findByPk(session.branchId);
+        if (needsLocationForFee(branch, session)) return await askLocationForFee(from, session);
         if (branch && branch.deliveryFeeConfig && branch.deliveryFeeConfig.enabled !== false) {
             const userCart = carts[from] || [];
             let subtotal = 0;
@@ -1553,6 +1600,8 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
     if (branch && branch.isOpen === false) {
         return await sendTextMessage(from, 'Sorry! The shop is currently closed. Please try again later.', session.config);
     }
+    // Never charge a distance fee without knowing the distance
+    if (needsLocationForFee(branch, session)) return await askLocationForFee(from, session);
 
     const paymentMethod = text === 'pay_cod' ? 'Cash on Delivery' : 'Online Payment';
     const address = session.address || 'N/A';
@@ -1776,7 +1825,7 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
     carts[from] = [];
     session.state = 'ORDER_CONFIRMED';
     delete session.address;
-    delete session.formattedAddress;
+    clearDeliveryLocation(session);
     delete session.lastCatalogOrder;
     session.pinnedBranchId = null;
 
@@ -2102,6 +2151,7 @@ const receiveWebhook = async (req, res) => {
         if (message.type === 'location') {
             session.latitude = message.location.latitude;
             session.longitude = message.location.longitude;
+            session.formattedAddress = null;
             console.log(`[Geocoding] API key present: ${!!tenant.googleMapsApiKey}`);
             if (tenant.googleMapsApiKey) {
                 const resolved = await getAddressFromCoords(
@@ -2111,7 +2161,7 @@ const receiveWebhook = async (req, res) => {
                     session.formattedAddress = resolved;
                 }
             }
-        } else if (message.type === 'text') {
+        } else if (message.type === 'text' && ADDRESS_STATES.includes(session.state)) {
             session.latitude = null;
             session.longitude = null;
             session.formattedAddress = null;
@@ -2532,7 +2582,14 @@ const receiveWebhook = async (req, res) => {
         }
 
         if (session.state === 'CHECKOUT_ADDRESS') return await handleAddressCollection(from, text, session, tenant);
-        if (session.state === 'CHECKOUT_PAYMENT') return await handlePaymentSelection(from, text, session, tenant);
+        if (session.state === 'CHECKOUT_PAYMENT') {
+            if (text === 'pay_cod' || text === 'pay_online') {
+                return await handlePaymentSelection(from, text, session, tenant);
+            }
+            // A location here means "deliver there instead": check it and show the new fee
+            if (message.type === 'location') return await handleAddressCollection(from, text, session, tenant);
+            return await sendPaymentPrompt(from, session, tenant, { reminder: true });
+        }
 
         // ── Fallback ──────────────────────────────────────────────────
         await handleDefault(from, text, session, tenant);

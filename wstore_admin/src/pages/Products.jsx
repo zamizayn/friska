@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Edit2, Trash2, Plus, Type, IndianRupee, AlignLeft, Image as ImageIcon, ListFilter, Fingerprint, Search, RotateCcw, X, Upload, FileDown, AlertCircle, CheckCircle2 } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
+import { DELIVERY_UNITS, toDeliveryForm, fromDeliveryForm, formatDeliveryTime } from '../deliveryTime';
 
 export default function Products() {
     const [products, setProducts] = useState([]);
@@ -11,7 +12,7 @@ export default function Products() {
     const [tenants, setTenants] = useState([]);
     const [selectedTenant, setSelectedTenant] = useState('');
     const [modalOpen, setModalOpen] = useState(false);
-    const [formData, setFormData] = useState({ id: null, name: '', price: '', mrp: '', categoryId: '', description: '', image: '', stock: 50, retailerId: '', priority: '' });
+    const [formData, setFormData] = useState({ id: null, name: '', price: '', mrp: '', categoryId: '', description: '', image: '', stock: 50, retailerId: '', priority: '', deliveryAmount: '', deliveryUnit: 'hours' });
     const [imagePreview, setImagePreview] = useState(null);
     const [selectedFile, setSelectedFile] = useState(null);
     const [suggestions, setSuggestions] = useState([]);
@@ -131,12 +132,21 @@ export default function Products() {
             const url = formData.id ? `${API_ENDPOINTS.PRODUCTS}/${formData.id}` : API_ENDPOINTS.PRODUCTS;
             const method = formData.id ? 'PUT' : 'POST';
 
+            const delivery = fromDeliveryForm(formData.deliveryAmount, formData.deliveryUnit);
+            if (delivery.error) {
+                alert(delivery.error);
+                return;
+            }
+
+            // deliveryAmount/deliveryUnit are form-only; the API takes minutes ('' clears it)
+            const formOnly = ['image', 'deliveryAmount', 'deliveryUnit', 'deliveryTimeMinutes'];
             const data = new FormData();
             Object.keys(formData).forEach(key => {
-                if (key !== 'image' && formData[key] !== null) {
+                if (!formOnly.includes(key) && formData[key] !== null) {
                     data.append(key, formData[key]);
                 }
             });
+            data.append('deliveryTimeMinutes', delivery.minutes);
 
             if (selectedFile) {
                 data.append('image', selectedFile);
@@ -150,11 +160,16 @@ export default function Products() {
             const headers = getHeaders();
             delete headers['Content-Type'];
 
-            await fetch(url, {
+            const res = await fetch(url, {
                 method,
                 headers,
                 body: data
             });
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                alert(body.error || 'Failed to save product');
+                return;
+            }
 
             setModalOpen(false);
             fetchProducts(pagination.page);
@@ -192,12 +207,13 @@ export default function Products() {
 
     const openModal = (item = null) => {
         if (item) {
-            setFormData({ ...item });
+            const delivery = toDeliveryForm(item.deliveryTimeMinutes);
+            setFormData({ ...item, deliveryAmount: delivery.amount, deliveryUnit: delivery.unit });
             setImagePreview(item.image);
             setSelectedFile(null);
             fetchMetaStatus(item.id);
         } else {
-            setFormData({ id: null, name: '', price: '', mrp: '', categoryId: categories[0]?.id || '', description: '', image: '', stock: 50, retailerId: '', priority: '' });
+            setFormData({ id: null, name: '', price: '', mrp: '', categoryId: categories[0]?.id || '', description: '', image: '', stock: 50, retailerId: '', priority: '', deliveryAmount: '', deliveryUnit: 'hours' });
             setImagePreview(null);
             setSelectedFile(null);
             setMetaStatus(null);
@@ -216,9 +232,9 @@ export default function Products() {
     };
 
     const downloadTemplate = () => {
-        const headers = ['name', 'price', 'description', 'stock', 'categoryId', 'retailerId', 'priority', 'image_file'];
+        const headers = ['name', 'price', 'description', 'stock', 'categoryId', 'retailerId', 'priority', 'deliveryTimeMinutes', 'image_file'];
         const csvContent = "data:text/csv;charset=utf-8," + headers.join(',') + "\n" +
-            "Example Product,299,Great quality item,50,1,SKU_001,1,product_image.jpg";
+            "Example Product,299,Great quality item,50,1,SKU_001,1,120,product_image.jpg";
         const encodedUri = encodeURI(csvContent);
         const link = document.createElement("a");
         link.setAttribute("href", encodedUri);
@@ -447,6 +463,7 @@ export default function Products() {
                             <th>Category</th>
                             <th>Inventory</th>
                             <th>Priority</th>
+                            <th>Delivery</th>
                             <th>Price</th>
                             <th style={{ textAlign: 'right' }}>Actions</th>
                         </tr>
@@ -475,6 +492,11 @@ export default function Products() {
                                 </td>
                                 <td>
                                     <span style={{ fontWeight: 600, color: 'var(--accent)' }}>{prod.priority || 0}</span>
+                                </td>
+                                <td>
+                                    {formatDeliveryTime(prod.deliveryTimeMinutes)
+                                        ? <span style={{ fontSize: '13px', fontWeight: 500 }}>{formatDeliveryTime(prod.deliveryTimeMinutes)}</span>
+                                        : <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Not set</span>}
                                 </td>
                                 <td>
                                     <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--accent)' }}>₹{prod.price}</div>
@@ -554,6 +576,16 @@ export default function Products() {
                                 <div className="input-group">
                                     <label>Initial Stock Level</label>
                                     <input type="number" value={formData.stock} onChange={e => setFormData({ ...formData, stock: e.target.value })} onWheel={e => e.target.blur()} required />
+                                </div>
+                                <div className="input-group">
+                                    <label>Delivery Time (optional)</label>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input type="number" min="1" step="1" placeholder="e.g. 2" style={{ flex: 1, minWidth: 0 }} value={formData.deliveryAmount ?? ''} onChange={e => setFormData({ ...formData, deliveryAmount: e.target.value })} onWheel={e => e.target.blur()} />
+                                        <select style={{ width: '110px' }} value={formData.deliveryUnit || 'hours'} onChange={e => setFormData({ ...formData, deliveryUnit: e.target.value })}>
+                                            {DELIVERY_UNITS.map(u => <option key={u.value} value={u.value}>{u.label}</option>)}
+                                        </select>
+                                    </div>
+                                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px' }}>Shown to customers as the estimated delivery time. Leave blank to show none.</p>
                                 </div>
                             </div>
 

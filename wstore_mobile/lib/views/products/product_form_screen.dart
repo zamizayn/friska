@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../providers/products_provider.dart';
 import '../../providers/categories_provider.dart';
+import '../../utils/delivery_time.dart';
 
 class ProductFormScreen extends StatefulWidget {
   final Map<String, dynamic>? product;
@@ -21,6 +22,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   final _priceController = TextEditingController();
   final _descController = TextEditingController();
   final _stockController = TextEditingController();
+  final _deliveryAmountController = TextEditingController();
+  String _deliveryUnit = 'hours';
 
   String? _selectedCategoryId;
   String _selectedPriority = 'medium';
@@ -39,7 +42,20 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _stockController.text = widget.product!['stock']?.toString() ?? '0';
       _selectedCategoryId = widget.product!['categoryId']?.toString() ?? widget.product!['category']?['id']?.toString();
       _selectedPriority = widget.product!['priority'] ?? 'medium';
+      final (amount, unit) = DeliveryTime.toForm(widget.product!['deliveryTimeMinutes']);
+      _deliveryAmountController.text = amount;
+      _deliveryUnit = unit;
     }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _priceController.dispose();
+    _descController.dispose();
+    _stockController.dispose();
+    _deliveryAmountController.dispose();
+    super.dispose();
   }
 
   Future<void> _pickImage(ImageSource source) async {
@@ -102,6 +118,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       return;
     }
 
+    String deliveryTimeMinutes;
+    try {
+      deliveryTimeMinutes = DeliveryTime.fromForm(_deliveryAmountController.text, _deliveryUnit);
+    } on FormatException catch (e) {
+      setState(() => _errorText = e.message);
+      return;
+    }
+
     setState(() {
       _isLoading = true;
       _errorText = "";
@@ -115,6 +139,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           description: _descController.text.trim(),
           stock: _stockController.text.trim(),
           priority: _selectedPriority,
+          deliveryTimeMinutes: deliveryTimeMinutes,
           imageFile: _imageFile,
         );
 
@@ -214,6 +239,55 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 _buildTextField(controller: _nameController, label: 'Product Title', hint: 'e.g. Cotton Polo Tee'),
                 _buildTextField(controller: _priceController, label: 'Retail Price (₹)', hint: 'e.g. 999', keyboardType: TextInputType.number),
                 _buildTextField(controller: _stockController, label: 'Stock Units', hint: 'e.g. 50', keyboardType: TextInputType.number),
+
+                Text(
+                  'Delivery Time (optional)',
+                  style: TextStyle(fontFamily: 'Outfit', fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GlassInput(
+                        controller: _deliveryAmountController,
+                        hint: 'e.g. 2',
+                        keyboardType: TextInputType.number,
+                        maxLines: 1,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Container(
+                      width: 120,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.cardBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          dropdownColor: AppColors.cardOpacityBg,
+                          value: _deliveryUnit,
+                          style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary),
+                          icon: const Icon(Icons.keyboard_arrow_down, color: AppColors.accent),
+                          isExpanded: true,
+                          onChanged: (String? val) {
+                            if (val != null) setState(() => _deliveryUnit = val);
+                          },
+                          items: DeliveryTime.units.keys
+                              .map((unit) => DropdownMenuItem<String>(value: unit, child: Text(DeliveryTime.unitLabels[unit]!)))
+                              .toList(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Shown to customers as the estimated delivery time. Leave blank to show none.',
+                  style: TextStyle(fontFamily: 'Inter', fontSize: 11, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 20),
 
                 Text(
                   'Catalog Category',

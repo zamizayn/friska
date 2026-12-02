@@ -33,3 +33,8 @@ test('lines without a name or a positive quantity are skipped', () => {
     assert.deepEqual(names(''), []);
     assert.deepEqual(names(null), []);
 });
+
+test('the estimated delivery line in a catalog order is not read as an item', () => {
+    const message = '• Curry Cut x2 - ₹500\n\n*Total Amount: ₹500*\n🚚 Estimated delivery: 2 hours';
+    assert.deepEqual(names(message), [['Curry Cut', 2]]);
+});

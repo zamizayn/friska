@@ -155,6 +155,8 @@ class ProductsProvider extends ChangeNotifier {
     required String stock,
     String? retailerId,
     String? priority,
+    // Whole minutes; '' clears the estimate, null leaves the stored value alone
+    String? deliveryTimeMinutes,
     File? imageFile,
   }) async {
     _setLoading(true);
@@ -171,6 +173,9 @@ class ProductsProvider extends ChangeNotifier {
       'retailerId': retailerId ?? '',
       'priority': priority ?? '',
     };
+    if (deliveryTimeMinutes != null) {
+      fields['deliveryTimeMinutes'] = deliveryTimeMinutes;
+    }
     if (id == null && branchId.isNotEmpty) {
       fields['branchId'] = branchId;
     }

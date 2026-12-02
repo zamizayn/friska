@@ -13,7 +13,8 @@ import {
   MapPin,
   MessageSquare,
   ShoppingBag,
-  ChevronRight
+  ChevronRight,
+  Clock
 } from 'lucide-react';
 
 import logo from './assets/logo.png';
@@ -24,6 +25,8 @@ import { readStorage, writeStorage, loadCart } from './branches';
 import DeliveryAddress from './components/DeliveryAddress';
 import { useSavedAddresses, canDeliver, addressLine } from './savedAddresses';
 import { loadNewAddress, storeNewAddress, newAddressLines, alreadySaved } from './newAddress';
+import { formatDeliveryTime, cartDeliveryTime } from './deliveryTime';
+import './deliveryTime.css';
 
 const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL}/api/app`
@@ -183,6 +186,7 @@ function App() {
 
   const totalAmount = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const cartEta = cartDeliveryTime(cart);
 
   const isOutOfStock = (product) => typeof product.stock === 'number' && product.stock <= 0;
 
@@ -233,6 +237,7 @@ function App() {
       message += `• ${item.name} x${item.quantity} - ₹${item.price * item.quantity}\n`;
     });
     message += `\n*Total Amount: ₹${totalAmount}*`;
+    if (cartEta) message += `\n🚚 Estimated delivery: ${cartEta}`;
     // The bot reads [B<id>] to send the order to this branch
     if (branch) message += `\n\n🏪 ${branch.name} [B${branch.id}]`;
     // [A<id>] names the saved address; the bot checks it belongs to the number that sends this
@@ -403,6 +408,11 @@ function App() {
                 </div>
               <div className="product-info">
                 <div className="product-title">{p.name}</div>
+                {formatDeliveryTime(p.deliveryTimeMinutes) && (
+                  <div className="delivery-eta">
+                    <Clock size={13} strokeWidth={2.5} /> {formatDeliveryTime(p.deliveryTimeMinutes)}
+                  </div>
+                )}
                 <div className="product-price">
                   {p.mrp > 0 && p.mrp > p.price && <span className="mrp-price">₹{p.mrp}</span>}
                   ₹{p.price}
@@ -489,6 +499,11 @@ function App() {
             </div>
 
             <div className="checkout-footer">
+              {cartEta && (
+                <div className="delivery-eta">
+                  <Clock size={14} strokeWidth={2.5} /> Estimated delivery: {cartEta}
+                </div>
+              )}
               <div className="total-row">
                 <span className="total-label">Grand Total</span>
                 <span className="total-value">₹{totalAmount}</span>
@@ -522,6 +537,11 @@ function App() {
                   ₹{selectedProduct.price}
                   {detailDiscount > 0 && <span className="discount-pill">{detailDiscount}% OFF</span>}
                 </div>
+                {formatDeliveryTime(selectedProduct.deliveryTimeMinutes) && (
+                  <div className="delivery-eta">
+                    <Clock size={15} strokeWidth={2.5} /> Delivers in {formatDeliveryTime(selectedProduct.deliveryTimeMinutes)}
+                  </div>
+                )}
               </div>
               <p className="detail-description">
                 {selectedProduct.description || "No description available for this item. It's freshly prepared and ready for your order!"}

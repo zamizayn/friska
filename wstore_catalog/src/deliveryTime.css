@@ -1,0 +1,29 @@
+/* Estimated delivery time on product cards, the product sheet and the cart */
+.delivery-eta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #128c7e;
+  margin-bottom: 0.5rem;
+}
+
+.delivery-eta svg {
+  flex-shrink: 0;
+}
+
+/* Keep the Add buttons in a row level when only some cards show an estimate */
+.product-info .add-btn {
+  margin-top: auto;
+}
+
+.detail-info .delivery-eta {
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.checkout-footer .delivery-eta {
+  font-size: 0.8125rem;
+  margin-bottom: 0.75rem;
+}

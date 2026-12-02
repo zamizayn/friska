@@ -4,6 +4,19 @@ const { getTenantConfig } = require('../utils/tenantHelpers');
 const { syncProductToMeta } = require('../services/whatsappService');
 const fs = require('fs');
 const csv = require('csv-parser');
+const { parseDeliveryMinutes } = require('../utils/deliveryTime');
+
+/**
+ * Normalises an optional delivery time on a create/update body in place. A body without the key
+ * (e.g. an older admin app) leaves the stored value alone. Returns an error message or null.
+ */
+const applyDeliveryTime = (data) => {
+    if (!Object.prototype.hasOwnProperty.call(data, 'deliveryTimeMinutes')) return null;
+    const { value, error } = parseDeliveryMinutes(data.deliveryTimeMinutes);
+    if (error) return error;
+    data.deliveryTimeMinutes = value;
+    return null;
+};
 
 const getAllProducts = async (req, res) => {
     try {
@@ -97,6 +110,8 @@ const createProduct = async (req, res) => {
     if (data.mrp !== undefined && data.mrp !== '') data.mrp = parseFloat(data.mrp);
     if (data.stock) data.stock = parseInt(data.stock);
     if (data.priority !== undefined) data.priority = parseInt(data.priority) || 0;
+    const deliveryTimeError = applyDeliveryTime(data);
+    if (deliveryTimeError) return res.status(400).json({ error: deliveryTimeError });
 
     if (!data.retailerId) {
         data.retailerId = `wstore_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -135,6 +150,8 @@ const updateProduct = async (req, res) => {
         if (data.price) data.price = parseFloat(data.price);
         if (data.mrp !== undefined && data.mrp !== '') data.mrp = parseFloat(data.mrp);
         if (data.stock !== undefined) data.stock = parseInt(data.stock);
+        const deliveryTimeError = applyDeliveryTime(data);
+        if (deliveryTimeError) return res.status(400).json({ error: deliveryTimeError });
 
         if (data.priority !== undefined) {
             const newPriority = parseInt(data.priority) || 0;
@@ -234,6 +251,10 @@ const bulkUploadProducts = async (req, res) => {
                     // Match image from map if image_file is provided, otherwise fallback to image URL column
                     const imageUrl = imageMap[p.image_file] || p.image || '';
 
+                    // Optional CSV column; blank leaves the product without an estimate
+                    const deliveryTime = parseDeliveryMinutes(p.deliveryTimeMinutes);
+                    if (deliveryTime.error) throw new Error(`${deliveryTime.error} for product: ${p.name}`);
+
                     const productData = {
                         name: p.name,
                         price: parseFloat(p.price),
@@ -242,6 +263,7 @@ const bulkUploadProducts = async (req, res) => {
                         categoryId: parseInt(p.categoryId) || null,
                         retailerId: p.retailerId || `wstore_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
                         priority: parseInt(p.priority) || 0,
+                        deliveryTimeMinutes: deliveryTime.value,
                         branchId: branchId || p.branchId,
                         image: imageUrl
                     };

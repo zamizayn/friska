@@ -91,7 +91,14 @@ body {
   display: flex;
   flex-direction: column;
   position: fixed;
-  height: 100vh;
+  /* Anchor to the visible viewport instead of height: 100vh. On Android Chrome
+     (notably tablets, where the tab strip + URL bar never auto-hide) 100vh is the
+     height *without* the browser toolbar, so the bottom of the sidebar — last nav
+     links and the profile/logout footer — sat permanently off-screen and could
+     not be scrolled into view. */
+  top: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1000;
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -123,9 +130,18 @@ body {
 }
 
 .sidebar-nav {
-  padding: 0 12px;
+  padding: 0 12px 12px;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  /* Keep touch swipes inside the nav: don't hand them to the page behind it. */
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sidebar-header,
+.sidebar-footer {
+  flex-shrink: 0;
 }
 
 .nav-section-label {
@@ -168,6 +184,27 @@ body {
 .sidebar-footer {
   padding: 20px;
   border-top: 1px solid var(--border-color);
+}
+
+/* Short screens (landscape tablets / POS terminals): trim the fixed header and
+   footer so more of the scrollable nav is visible. */
+@media (max-height: 720px) {
+  .sidebar-header {
+    padding: 12px 20px;
+  }
+
+  .brand-logo {
+    width: 44px;
+    height: 44px;
+  }
+
+  .sidebar-footer {
+    padding: 12px 20px;
+  }
+
+  .nav-section-label {
+    margin: 16px 12px 8px;
+  }
 }
 
 .user-profile {

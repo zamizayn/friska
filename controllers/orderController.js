@@ -6,7 +6,7 @@ const { generateInvoice } = require('../services/invoiceService');
 const { generateOrdersReport } = require('../services/orderExportService');
 const orderService = require('../services/orderService');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
-const { attachNotes } = require('../services/customerNotes');
+const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes');
 const fs = require('fs');
 
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
@@ -416,6 +416,36 @@ const trySendStatusNotification = async (order, status) => {
     }
 };
 
+/**
+ * Saves (or, if blank, removes) the business's note about the customer on an order the login can see.
+ * Same note store as the Customers page; the business comes from the order's branch, which is what the
+ * Orders list uses to show the note, so a superadmin edits the note that order actually displays.
+ */
+const updateOrderCustomerNote = async (req, res) => {
+    try {
+        const { note } = req.body || {};
+        if (note != null && typeof note !== 'string') return res.status(400).json({ error: 'note must be text' });
+
+        const order = await Order.findOne({
+            where: await req.getScope({ id: req.params.id }),
+            attributes: ['id', 'customerPhone', 'branchId'],
+            include: [{ model: Branch, as: 'branch', attributes: ['tenantId'] }]
+        });
+        if (!order) return res.status(404).json({ error: 'Order not found' });
+        if (!order.customerPhone) return res.status(400).json({ error: 'This order has no customer phone number' });
+
+        const saved = await saveNote({
+            phone: order.customerPhone,
+            tenantId: noteTenant(req.user, order.branch?.tenantId),
+            note,
+            updatedBy: req.user.username || req.user.role
+        });
+        res.json({ customerPhone: order.customerPhone, customerNote: saved });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+};
+
 module.exports = {
     createOrder,
     quoteDeliveryFee,
@@ -424,5 +454,6 @@ module.exports = {
     updateOrderStatus,
     updatePaymentStatus,
     bulkUpdateOrderStatus,
-    exportOrdersPdf
+    exportOrdersPdf,
+    updateOrderCustomerNote
 };

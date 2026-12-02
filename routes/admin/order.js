@@ -10,5 +10,6 @@ router.post('/delivery-fee-quote', orderController.quoteDeliveryFee);
 router.post('/', orderController.createOrder);
 router.put('/:id/status', orderController.updateOrderStatus);
 router.put('/:id/payment-status', orderController.updatePaymentStatus);
+router.put('/:id/customer-note', orderController.updateOrderCustomerNote);
 
 module.exports = router;

@@ -1675,6 +1675,10 @@ header {
 
 /* Catalog Container override */
 .catalog-layout .container {
+  /* Full width (capped by max-width). Without it the auto margins make this flex item
+     shrink-to-fit, so on narrow phones a wide row (e.g. many category chips) widens the
+     whole page past the screen and it pans sideways under the header. */
+  width: 100%;
   max-width: 600px;
   margin: 0 auto;
   padding: 1.5rem 1.25rem 9rem; /* Clean padding */

@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PackageOpen, Plus, User, MapPin, Trash2, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Minus, Tag, StickyNote } from 'lucide-react';
 import Pagination from '../components/Pagination';
+import CustomerNoteModal from '../components/CustomerNoteModal';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -53,6 +54,8 @@ export default function Orders() {
     const [selectedAddress, setSelectedAddress] = useState('');
     const [selectedRawAddress, setSelectedRawAddress] = useState('');
     const [viewingOrder, setViewingOrder] = useState(null);
+    // The order whose customer's note is being added or edited
+    const [noteOrder, setNoteOrder] = useState(null);
     const [customerHistoryOpen, setCustomerHistoryOpen] = useState(false);
     const [customerHistory, setCustomerHistory] = useState([]);
     const [customerHistoryPhone, setCustomerHistoryPhone] = useState('');
@@ -177,6 +180,23 @@ export default function Orders() {
 
     const handlePageChange = (newPage) => {
         fetchOrders(newPage);
+    };
+
+    // Saves through the order, so the note lands with the business that order belongs to. Throws on
+    // failure so the note modal can show the error and keep the text.
+    const saveCustomerNote = async (text) => {
+        const res = await fetch(`${API_ENDPOINTS.ORDERS}/${noteOrder.id}/customer-note`, {
+            method: 'PUT',
+            headers: getHeaders(),
+            body: JSON.stringify({ note: text })
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || 'Failed to save the note');
+        // One note per customer per business: refresh it on every order of theirs on this page
+        const sameCustomer = (o) => o.customerPhone === noteOrder.customerPhone && o.branch?.tenantId === noteOrder.branch?.tenantId;
+        setOrders(list => list.map(o => sameCustomer(o) ? { ...o, customerNote: body.customerNote } : o));
+        setViewingOrder(v => v && sameCustomer(v) ? { ...v, customerNote: body.customerNote } : v);
+        setNoteOrder(null);
     };
 
     const fetchCustomerOrders = async (order, page = 1) => {
@@ -824,6 +844,9 @@ export default function Orders() {
                                         <button className="btn-outline" style={{ padding: '6px' }} onClick={() => fetchCustomerOrders(order)} title="View past orders">
                                             <ShoppingBag size={16} />
                                         </button>
+                                        <button className="btn-outline" style={{ padding: '6px', ...(order.customerNote ? { background: '#fef9c3', color: '#854d0e' } : {}) }} onClick={() => setNoteOrder(order)} title={order.customerNote ? 'Edit customer note' : 'Add customer note'}>
+                                            <StickyNote size={16} />
+                                        </button>
                                         <button className="btn-outline" style={{ padding: '6px' }} onClick={() => {
                                             setSelectedAddress(order.formattedAddress || order.address);
                                             setSelectedRawAddress(order.address);
@@ -1361,14 +1384,19 @@ export default function Orders() {
                             </div>
                         </div>
 
-                        {viewingOrder.customerNote && (
+                        {viewingOrder.customerNote ? (
                             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', marginBottom: '20px', padding: '12px 16px', borderRadius: '12px', background: '#fef9c3', color: '#854d0e', border: '1px solid #fde047' }}>
                                 <StickyNote size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
-                                <div>
+                                <div style={{ flex: 1, minWidth: 0 }}>
                                     <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase' }}>Customer note</div>
                                     <div style={{ fontSize: '14px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{viewingOrder.customerNote}</div>
                                 </div>
+                                <button type="button" onClick={() => setNoteOrder(viewingOrder)} style={{ flexShrink: 0, background: 'none', border: 'none', color: '#854d0e', fontSize: '12px', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>Edit</button>
                             </div>
+                        ) : (
+                            <button type="button" className="btn-outline" onClick={() => setNoteOrder(viewingOrder)} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '20px', padding: '6px 12px', fontSize: '13px' }}>
+                                <StickyNote size={14} /> Add customer note
+                            </button>
                         )}
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '24px' }}>
@@ -1567,6 +1595,16 @@ export default function Orders() {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {noteOrder && (
+                <CustomerNoteModal
+                    name={noteOrder.customer?.name}
+                    phone={noteOrder.customerPhone}
+                    note={noteOrder.customerNote}
+                    onSave={saveCustomerNote}
+                    onClose={() => setNoteOrder(null)}
+                />
             )}
         </div>
     );

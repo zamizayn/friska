@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Send, Users, CheckSquare, Square, MessageSquare, History, ShoppingBag, X, User, Search, Clock, StickyNote } from 'lucide-react';
 import Pagination from '../components/Pagination';
+import CustomerNoteModal from '../components/CustomerNoteModal';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 
 export default function Customers() {
@@ -23,10 +24,8 @@ export default function Customers() {
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
-    // The customer whose note is being edited, and the text in the box
+    // The customer whose note is being edited
     const [noteCustomer, setNoteCustomer] = useState(null);
-    const [noteText, setNoteText] = useState('');
-    const [savingNote, setSavingNote] = useState(false);
     const navigate = useNavigate();
 
     const fetchCustomers = async (page = 1) => {
@@ -44,28 +43,19 @@ export default function Customers() {
         setPagination({ page: result.page, totalPages: result.totalPages, total: result.total || 0 });
     };
 
-    const openNote = (customer) => {
-        setNoteCustomer(customer);
-        setNoteText(customer.customerNote || '');
-    };
+    const openNote = (customer) => setNoteCustomer(customer);
 
+    // Throws on failure so the note modal can show the error and keep the text
     const saveNote = async (text) => {
-        setSavingNote(true);
-        try {
-            const res = await fetch(`${API_ENDPOINTS.CUSTOMERS}/${noteCustomer.phone}/note`, {
-                method: 'PUT',
-                headers: getHeaders(),
-                body: JSON.stringify({ note: text })
-            });
-            const body = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(body.error || 'Failed to save the note');
-            setCustomers(list => list.map(c => c.phone === noteCustomer.phone ? { ...c, customerNote: body.customerNote } : c));
-            setNoteCustomer(null);
-        } catch (e) {
-            alert(e.message);
-        } finally {
-            setSavingNote(false);
-        }
+        const res = await fetch(`${API_ENDPOINTS.CUSTOMERS}/${noteCustomer.phone}/note`, {
+            method: 'PUT',
+            headers: getHeaders(),
+            body: JSON.stringify({ note: text })
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || 'Failed to save the note');
+        setCustomers(list => list.map(c => c.phone === noteCustomer.phone ? { ...c, customerNote: body.customerNote } : c));
+        setNoteCustomer(null);
     };
 
     const fetchHistory = async (customer, page = 1) => {
@@ -477,40 +467,13 @@ export default function Customers() {
             )}
 
             {noteCustomer && (
-                <div className="modal-overlay active">
-                    <div className="modal" style={{ maxWidth: '480px', width: '92%' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                            <div>
-                                <h3 style={{ margin: 0 }}>Customer Note</h3>
-                                <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>{noteCustomer.name || 'Anonymous User'} · +{noteCustomer.phone}</p>
-                            </div>
-                            <button className="btn-outline" style={{ border: 'none', padding: '4px' }} onClick={() => setNoteCustomer(null)}>✕</button>
-                        </div>
-                        <div className="input-group">
-                            <textarea
-                                autoFocus
-                                rows={5}
-                                maxLength={1000}
-                                placeholder="e.g. Prefers skinless cuts. Call before delivery."
-                                value={noteText}
-                                onChange={e => setNoteText(e.target.value)}
-                                style={{ width: '100%', resize: 'vertical' }}
-                            />
-                            <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '6px 0 0' }}>
-                                Visible only to your team, here and on this customer's orders. {noteText.length}/1000
-                            </p>
-                        </div>
-                        <div className="modal-actions" style={{ marginTop: '16px' }}>
-                            {noteCustomer.customerNote && (
-                                <button type="button" className="btn-outline" style={{ color: 'var(--danger)' }} disabled={savingNote} onClick={() => saveNote('')}>Remove</button>
-                            )}
-                            <button type="button" className="btn-outline" style={{ flex: 1 }} onClick={() => setNoteCustomer(null)}>Cancel</button>
-                            <button type="button" className="btn-primary" style={{ flex: 2, justifyContent: 'center' }} disabled={savingNote || (!noteText.trim() && !noteCustomer.customerNote)} onClick={() => saveNote(noteText)}>
-                                {savingNote ? 'Saving...' : 'Save Note'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
+                <CustomerNoteModal
+                    name={noteCustomer.name}
+                    phone={noteCustomer.phone}
+                    note={noteCustomer.customerNote}
+                    onSave={saveNote}
+                    onClose={() => setNoteCustomer(null)}
+                />
             )}
         </div>
     );

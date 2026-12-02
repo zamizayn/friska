@@ -537,12 +537,13 @@ function App() {
                   ₹{selectedProduct.price}
                   {detailDiscount > 0 && <span className="discount-pill">{detailDiscount}% OFF</span>}
                 </div>
-                {formatDeliveryTime(selectedProduct.deliveryTimeMinutes) && (
-                  <div className="delivery-eta">
-                    <Clock size={15} strokeWidth={2.5} /> Delivers in {formatDeliveryTime(selectedProduct.deliveryTimeMinutes)}
-                  </div>
-                )}
               </div>
+              {/* Its own full-width row: beside the price it was squeezed into a narrow column */}
+              {formatDeliveryTime(selectedProduct.deliveryTimeMinutes) && (
+                <div className="delivery-eta detail-eta">
+                  <Clock size={15} strokeWidth={2.5} /> Delivers in {formatDeliveryTime(selectedProduct.deliveryTimeMinutes)}
+                </div>
+              )}
               <p className="detail-description">
                 {selectedProduct.description || "No description available for this item. It's freshly prepared and ready for your order!"}
               </p>

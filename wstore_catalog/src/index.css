@@ -652,6 +652,21 @@ header {
   justify-content: space-between;
   align-items: flex-start;
   gap: 1rem;
+  /* On narrow phones a long name leaves no room, so the price box drops below it instead of overflowing */
+  flex-wrap: wrap;
+}
+
+/* A zero basis keeps the title beside the price while its longest word fits; only then does the price wrap */
+.detail-header .detail-title {
+  flex: 1 1 0;
+  overflow-wrap: break-word;
+}
+
+/* On phones the price box stacks MRP, price and discount, as narrow as its widest line */
+@media (max-width: 480px) {
+  .detail-header .detail-price {
+    width: min-content;
+  }
 }
 
 .detail-title {

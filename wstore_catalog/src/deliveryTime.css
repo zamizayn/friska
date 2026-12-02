@@ -18,9 +18,22 @@
   margin-top: auto;
 }
 
-.detail-info .delivery-eta {
+/* Product sheet: a pill on its own row under the title and price */
+.detail-info .detail-eta {
+  align-self: flex-start;
+  max-width: 100%;
   font-size: 0.875rem;
-  margin: 0.25rem 0 0.75rem;
+  margin: 0;
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  white-space: nowrap;
+}
+
+/* The catalog layout already spaces the header from what follows */
+.catalog-layout .detail-info .detail-eta {
+  margin-top: -0.5rem;
 }
 
 .checkout-footer .delivery-eta {

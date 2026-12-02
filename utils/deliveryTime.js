@@ -1,10 +1,9 @@
 /**
- * Estimated delivery time for products, stored as whole minutes (Products.deliveryTimeMinutes).
+ * Estimated delivery time, set per branch and stored as whole minutes (Branches.deliveryTimeMinutes).
  * NULL means "no estimate": nothing is shown to the customer.
  *
- * The web admin (wstore_admin/src/deliveryTime.js), the web catalog
- * (wstore_catalog/src/deliveryTime.js) and the Flutter admin (wstore_mobile/lib/utils/delivery_time.dart) keep copies of these rules,
- * so change them together.
+ * The web admin (wstore_admin/src/deliveryTime.js) and the web catalog
+ * (wstore_catalog/src/deliveryTime.js) keep copies of these rules, so change them together.
  */
 
 const MAX_DELIVERY_MINUTES = 30 * 24 * 60; // 30 days
@@ -47,22 +46,9 @@ const formatDeliveryTime = (minutes) => {
     return parts.slice(0, 2).join(' ');
 };
 
-/**
- * A cart arrives together, so it takes as long as its slowest item. Items without an estimate
- * are ignored; null when no item has one.
- */
-const cartDeliveryMinutes = (items) => {
-    let slowest = null;
-    for (const item of items || []) {
-        const m = Number(item?.deliveryTimeMinutes);
-        if (Number.isInteger(m) && m > 0 && (slowest === null || m > slowest)) slowest = m;
-    }
-    return slowest;
-};
-
-/** "🚚 Estimated delivery: 2 hours", or '' when the cart has no estimate. */
-const cartDeliveryLine = (items) => {
-    const label = formatDeliveryTime(cartDeliveryMinutes(items));
+/** "🚚 Estimated delivery: 2 hours" for a branch, or '' when it has no estimate. */
+const branchDeliveryLine = (branch) => {
+    const label = formatDeliveryTime(branch?.deliveryTimeMinutes);
     return label ? `🚚 Estimated delivery: ${label}` : '';
 };
 
@@ -70,6 +56,5 @@ module.exports = {
     MAX_DELIVERY_MINUTES,
     parseDeliveryMinutes,
     formatDeliveryTime,
-    cartDeliveryMinutes,
-    cartDeliveryLine
+    branchDeliveryLine
 };

@@ -1,5 +1,5 @@
-// Per-product estimated delivery time, sent by the API in whole minutes (deliveryTimeMinutes,
-// null when the store hasn't set one). Same rules as utils/deliveryTime.js on the server.
+// Estimated delivery time, set per branch and sent with each branch in whole minutes
+// (deliveryTimeMinutes, null when none is set). Same rules as utils/deliveryTime.js on the server.
 
 /** 90 -> "1 hour 30 mins"; '' when there is no estimate. */
 export const formatDeliveryTime = (minutes) => {
@@ -14,17 +14,4 @@ export const formatDeliveryTime = (minutes) => {
     }
   }
   return parts.slice(0, 2).join(' ');
-};
-
-/**
- * A cart arrives together, so it takes as long as its slowest item. Items without an estimate
- * are ignored; '' when none has one.
- */
-export const cartDeliveryTime = (items) => {
-  let slowest = 0;
-  for (const item of items || []) {
-    const m = Number(item?.deliveryTimeMinutes);
-    if (Number.isInteger(m) && m > slowest) slowest = m;
-  }
-  return formatDeliveryTime(slowest);
 };

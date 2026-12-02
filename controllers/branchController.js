@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../middleware/auth');
 const { validateDeliveryFeeConfig } = require('../services/deliveryFeeService');
 const { isUsernameTaken } = require('../services/usernameService');
+const { parseDeliveryMinutes } = require('../utils/deliveryTime');
 
 const getAllBranches = async (req, res) => {
     try {
@@ -101,6 +102,11 @@ const updateBranch = async (req, res) => {
             const { config, error } = validateDeliveryFeeConfig(updateData.deliveryFeeConfig);
             if (error) return res.status(400).json({ error: `Invalid deliveryFeeConfig: ${error}` });
             updateData.deliveryFeeConfig = config;
+        }
+        if ('deliveryTimeMinutes' in updateData) {
+            const { value, error } = parseDeliveryMinutes(updateData.deliveryTimeMinutes);
+            if (error) return res.status(400).json({ error });
+            updateData.deliveryTimeMinutes = value;
         }
         if (!updateData.password) {
             delete updateData.password;

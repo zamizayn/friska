@@ -40,12 +40,6 @@ module.exports = (sequelize, DataTypes) => {
     priority: {
       type: DataTypes.INTEGER,
       defaultValue: 0
-    },
-    // Estimated delivery time in minutes; NULL shows no estimate (see utils/deliveryTime.js)
-    deliveryTimeMinutes: {
-      type: DataTypes.INTEGER,
-      allowNull: true,
-      defaultValue: null
     }
   }, {
     sequelize,

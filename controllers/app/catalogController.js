@@ -25,7 +25,8 @@ const getPublicCatalog = async (req, res) => {
         const branches = await Branch.findAll({
             where: { tenantId: tenant.id },
             // location and radius let the web catalog suggest the branch that delivers to the visitor
-            attributes: ['id', 'name', 'address', 'latitude', 'longitude', 'deliveryRadius', 'openingTime', 'closingTime'],
+            // deliveryTimeMinutes is the branch's estimated delivery time shown on products and the cart
+            attributes: ['id', 'name', 'address', 'latitude', 'longitude', 'deliveryRadius', 'openingTime', 'closingTime', 'deliveryTimeMinutes'],
             order: [['name', 'ASC']]
         });
 

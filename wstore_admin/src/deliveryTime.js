@@ -1,5 +1,5 @@
-// Per-product estimated delivery time. The API stores whole minutes (Products.deliveryTimeMinutes);
-// the form edits an amount and a unit. Same rules as utils/deliveryTime.js on the server.
+// Estimated delivery time, set per branch on the Dashboard. The API stores whole minutes
+// (Branches.deliveryTimeMinutes); the form edits an amount and a unit. Same rules as utils/deliveryTime.js on the server.
 
 export const MAX_DELIVERY_MINUTES = 30 * 24 * 60; // 30 days
 

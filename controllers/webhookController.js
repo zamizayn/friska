@@ -38,7 +38,7 @@ const catalogAccess = require('../services/catalogAccess');
 const catalogLinkRequests = require('../services/catalogLinkRequests');
 const { parseAddressRef, parseNewAddress, addressCoords } = require('../utils/savedAddress');
 const { parseVisualCatalogItems } = require('../utils/catalogOrder');
-const { cartDeliveryLine } = require('../utils/deliveryTime');
+const { branchDeliveryLine } = require('../utils/deliveryTime');
 
 // =========================
 // In-Memory State
@@ -1220,7 +1220,7 @@ const handleQuantitySelection = async (from, text, session) => {
         if (!carts[from]) carts[from] = [];
         const existing = carts[from].find(it => it.id === product.id);
         if (existing) existing.quantity += qty;
-        else carts[from].push({ id: product.id, name: product.name, price: product.price, quantity: qty, deliveryTimeMinutes: product.deliveryTimeMinutes });
+        else carts[from].push({ id: product.id, name: product.name, price: product.price, quantity: qty });
 
         session.state = 'SELECTING_PRODUCT';
         session.abandonedNotified = false;
@@ -1233,7 +1233,7 @@ const handleQuantitySelection = async (from, text, session) => {
     } else {
         if (!await checkLaunchStatus(from, session.config)) return;
         // Buy Now — replace cart, skip to address
-        carts[from] = [{ id: product.id, name: product.name, price: product.price, quantity: qty, deliveryTimeMinutes: product.deliveryTimeMinutes }];
+        carts[from] = [{ id: product.id, name: product.name, price: product.price, quantity: qty }];
         clearDeliveryLocation(session);
         session.state = 'CHECKOUT_ADDRESS';
         await sendLocationRequest(from, `📍 Enter delivery address for ${qty}x ${product.name}`, session.config);
@@ -1268,8 +1268,11 @@ const handleCart = async (from, session, tenant) => {
         offerText = `\n\n🎁 *Offer Applied: ${bestOffer.code}*\nDiscount: -₹${bestOffer.calculatedDiscount}${bestOffer.discountType === 'percentage' ? ` (${bestOffer.discountValue}%)` : ''}`;
     }
 
-    // The cart arrives together, so it shows its slowest item's estimate
-    const deliveryLine = cartDeliveryLine(userCart);
+    // Delivery time is set per branch (Dashboard)
+    const cartBranch = session.branchId
+        ? await Branch.findByPk(session.branchId, { attributes: ['deliveryTimeMinutes'] })
+        : null;
+    const deliveryLine = branchDeliveryLine(cartBranch);
     const deliveryText = deliveryLine ? `\n\n${deliveryLine}` : '';
 
     await sendButtonMessage(from,
@@ -1700,8 +1703,6 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
 
                     itemsWithGst.push({
                         ...item,
-                        // Snapshot the current estimate, not the one from when the item was added
-                        deliveryTimeMinutes: product.deliveryTimeMinutes ?? null,
                         gstRate: itemGstRate,
                         gstAmount: itemGst
                     });
@@ -1735,7 +1736,6 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
                                 name: product.name,
                                 price: product.price,
                                 quantity: item.quantity,
-                                deliveryTimeMinutes: product.deliveryTimeMinutes ?? null,
                                 isCatalog: true
                             });
                         } else {
@@ -1876,8 +1876,8 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
             msg += `\n\n💰 *Order Summary:*\nSubtotal: ₹${subtotalDisplay}\n${gstLine}${offerLine}${deliveryLine}*Final Total: ₹${savedOrder.total.toFixed(2)}*`;
         }
 
-        // Order items carry each product's estimate at the time of ordering
-        const etaLine = cartDeliveryLine(savedOrder.items);
+        // The branch's estimated delivery time (set on the Dashboard)
+        const etaLine = branchDeliveryLine(branch);
         if (etaLine) msg += `\n\n${etaLine}`;
 
         await sendTextMessage(from, msg, session.config);
@@ -1924,7 +1924,7 @@ const handleNativeOrder = async (from, message, session, tenant) => {
         if (product.stock !== null && product.stock < quantity) {
             outOfStockItems.push(`${product.name} (requested ${quantity}, available ${product.stock})`);
         } else {
-            newCart.push({ id: product.id, name: product.name, price, quantity, deliveryTimeMinutes: product.deliveryTimeMinutes });
+            newCart.push({ id: product.id, name: product.name, price, quantity });
         }
     }
 

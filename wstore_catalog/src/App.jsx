@@ -25,7 +25,7 @@ import { readStorage, writeStorage, loadCart } from './branches';
 import DeliveryAddress from './components/DeliveryAddress';
 import { useSavedAddresses, canDeliver, addressLine } from './savedAddresses';
 import { loadNewAddress, storeNewAddress, newAddressLines, alreadySaved } from './newAddress';
-import { formatDeliveryTime, cartDeliveryTime } from './deliveryTime';
+import { formatDeliveryTime } from './deliveryTime';
 import './deliveryTime.css';
 
 const API_BASE = import.meta.env.VITE_API_URL
@@ -58,6 +58,8 @@ function App() {
   const branch = branches.find(b => b.id === branchId) || null;
   const needsBranch = branches.length > 1 && !branchId;
   const inBranch = (item) => branches.length === 0 || item.branchId === branchId;
+  // Delivery time is set per branch; a product shows its own branch's
+  const branchEta = (id) => formatDeliveryTime(branches.find(b => b.id === id)?.deliveryTimeMinutes);
 
   const banners = useMemo(() => {
     if (!data?.banners?.length) return [];
@@ -186,7 +188,7 @@ function App() {
 
   const totalAmount = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const cartEta = cartDeliveryTime(cart);
+  const cartEta = cart.length ? branchEta(cartStore.branchId) : '';
 
   const isOutOfStock = (product) => typeof product.stock === 'number' && product.stock <= 0;
 
@@ -408,9 +410,9 @@ function App() {
                 </div>
               <div className="product-info">
                 <div className="product-title">{p.name}</div>
-                {formatDeliveryTime(p.deliveryTimeMinutes) && (
+                {branchEta(p.branchId) && (
                   <div className="delivery-eta">
-                    <Clock size={13} strokeWidth={2.5} /> {formatDeliveryTime(p.deliveryTimeMinutes)}
+                    <Clock size={13} strokeWidth={2.5} /> {branchEta(p.branchId)}
                   </div>
                 )}
                 <div className="product-price">
@@ -539,9 +541,9 @@ function App() {
                 </div>
               </div>
               {/* Its own full-width row: beside the price it was squeezed into a narrow column */}
-              {formatDeliveryTime(selectedProduct.deliveryTimeMinutes) && (
+              {branchEta(selectedProduct.branchId) && (
                 <div className="delivery-eta detail-eta">
-                  <Clock size={15} strokeWidth={2.5} /> Delivers in {formatDeliveryTime(selectedProduct.deliveryTimeMinutes)}
+                  <Clock size={15} strokeWidth={2.5} /> Delivers in {branchEta(selectedProduct.branchId)}
                 </div>
               )}
               <p className="detail-description">

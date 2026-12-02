@@ -5,6 +5,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
+import BranchDeliveryTimeCard from '../components/BranchDeliveryTimeCard';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#38bdf8', '#8b5cf6'];
 
@@ -455,6 +456,8 @@ export default function Dashboard() {
                             ))}
                         </div>
                     </div>
+
+                    <BranchDeliveryTimeCard />
 
                     <div className="white-card" style={{ marginTop: '32px' }}>
                         <h3 style={{ fontSize: '16px', marginBottom: '20px' }}>Quick Actions</h3>

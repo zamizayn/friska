@@ -37,7 +37,13 @@ module.exports = (sequelize, DataTypes) => {
     },
     closedUntil: DataTypes.STRING,
     closeReason: DataTypes.STRING,
-    deliveryFeeConfig: DataTypes.JSONB
+    deliveryFeeConfig: DataTypes.JSONB,
+    // Estimated delivery time in minutes, shown to customers; NULL shows none (see utils/deliveryTime.js)
+    deliveryTimeMinutes: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      defaultValue: null
+    }
   }, {
     sequelize,
     modelName: 'Branch',

@@ -13,6 +13,7 @@ export const API_ENDPOINTS = {
   ORDERS: `${BASE_URL}/orders`,
   CUSTOMERS: `${BASE_URL}/customers`,
   ANALYTICS: `${BASE_URL}/analytics`,
+  ANALYTICS_ACTIVITY: `${BASE_URL}/analytics/activity`,
   BROADCAST: `${BASE_URL}/customers/broadcast`,
   FCM_REGISTER: `${BASE_URL}/fcm/register`,
   FCM_UNREGISTER: `${BASE_URL}/fcm/unregister`,

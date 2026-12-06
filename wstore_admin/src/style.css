@@ -2183,3 +2183,22 @@ table tr:hover td {
     font-size: 32px;
   }
 }
+/* Live Activity: "See more" link on the dashboard card + refresh spinner */
+.btn-link-see-more {
+  background: none;
+  border: none;
+  padding: 4px 2px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-link-see-more:hover {
+  text-decoration: underline;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}

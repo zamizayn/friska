@@ -23,6 +23,8 @@ export default function Login() {
             });
             const data = await res.json();
             if (res.ok && data.token) {
+                // Force DashboardLayout to re-register this device for the new account
+                localStorage.removeItem('fcmToken');
                 localStorage.setItem('adminToken', data.token);
                 localStorage.setItem('adminRole', data.role);
                 localStorage.setItem('branchId', data.branchId || '');

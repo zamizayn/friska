@@ -7,6 +7,7 @@ import logo from '../assets/logo.png';
 
 const ALL_PAGES = [
     { label: 'Dashboard', path: '/admin', icon: LayoutDashboard, keywords: ['home', 'overview', 'stats', 'metrics'], roles: ['superadmin', 'tenant', 'branch'] },
+    { label: 'Live Activity', path: '/admin/activity', icon: TrendingUp, keywords: ['activity', 'live', 'feed', 'customer actions', 'logs'], roles: ['superadmin', 'tenant', 'branch'] },
     { label: 'Tenants', path: '/admin/tenants', icon: Building2, keywords: ['tenant', 'business', 'accounts'], roles: ['superadmin'] },
     { label: 'Orders', path: '/admin/orders', icon: ShoppingCart, keywords: ['order', 'sales', 'transactions', 'purchase'], roles: ['superadmin', 'tenant', 'branch'] },
     { label: 'Products', path: '/admin/products', icon: ShoppingBag, keywords: ['product', 'item', 'catalog', 'goods'], roles: ['superadmin', 'tenant', 'branch'] },

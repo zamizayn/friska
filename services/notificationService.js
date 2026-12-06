@@ -2,6 +2,7 @@ const admin = require('firebase-admin');
 const path = require('path');
 const fs = require('fs');
 const { FcmToken, Notification } = require('../models');
+const { adminTokenWhere } = require('../utils/notificationAudience');
 
 // Initialize Firebase Admin SDK
 let serviceAccount;
@@ -22,7 +23,8 @@ if (!admin.apps.length) {
 }
 
 /**
- * Send push notification to all admins of a specific tenant
+ * Send push notification to a tenant's admins: the tenant owners plus the
+ * admins of the branch in extraData.branchId (no other branch's devices).
  */
 async function sendToTenant(tenantId, title, body, type = 'general', extraData = {}) {
     try {
@@ -36,9 +38,9 @@ async function sendToTenant(tenantId, title, body, type = 'general', extraData =
             data: extraData
         });
 
-        // Get all FCM tokens for this tenant
+        // Owners + admins of the event's branch only
         const tokenRecords = await FcmToken.findAll({
-            where: { tenantId }
+            where: adminTokenWhere(tenantId, extraData.branchId)
         });
 
         if (tokenRecords.length === 0) return;
@@ -89,7 +91,7 @@ async function sendToTenant(tenantId, title, body, type = 'general', extraData =
             console.log(`[FCM] Cleaned up ${invalidTokens.length} stale/invalid tokens`);
         }
 
-        console.log(`[FCM] Sent "${title}" to ${successCount}/${totalSent} devices for tenant ${tenantId}`);
+        console.log(`[FCM] Sent "${title}" to ${successCount}/${totalSent} devices for tenant ${tenantId} branch ${extraData.branchId ?? 'none'}`);
     } catch (error) {
         console.error('[FCM] Error sending notification:', error.message);
     }

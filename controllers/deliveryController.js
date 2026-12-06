@@ -159,7 +159,7 @@ const updateOrderStatus = async (req, res) => {
             sendToTenant(tenantId, `🚚 Order #${order.id} ${status}`,
                 `Delivery boy updated order #${order.id} to ${status}`,
                 'order_update',
-                { orderId: order.id, status }
+                { orderId: order.id, status, branchId: order.branchId }
             ).catch(() => {});
         }
 
@@ -236,6 +236,8 @@ const registerFcmToken = async (req, res) => {
             await fcm.update({
                 adminId: deliveryBoyId,
                 deliveryBoyId,
+                // A device that was an admin's before must stop getting admin pushes
+                tenantId: null,
                 branchId: req.user.branchId || null,
                 role: 'delivery'
             });

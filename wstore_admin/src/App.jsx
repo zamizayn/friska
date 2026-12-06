@@ -29,6 +29,7 @@ import OfferBroadcast from './pages/OfferBroadcast';
 import RegistrationPayment from './pages/RegistrationPayment';
 import PlatformSettings from './pages/PlatformSettings';
 import DeliveryBoys from './pages/DeliveryBoys';
+import LiveActivity from './pages/LiveActivity';
 
 const ProtectedRoute = ({ children }) => {
     const token = localStorage.getItem('adminToken');
@@ -54,6 +55,7 @@ export default function App() {
                     }
                 >
                     <Route index element={<Dashboard />} />
+                    <Route path="activity" element={<LiveActivity />} />
                     <Route path="branches" element={<Branches />} />
                     <Route path="delivery-boys" element={<DeliveryBoys />} />
                     <Route path="delivery-fee" element={<DeliveryFee />} />

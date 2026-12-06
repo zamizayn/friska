@@ -1,4 +1,5 @@
 const { FcmToken, Notification } = require('../models');
+const { notificationHistoryWhere } = require('../utils/notificationAudience');
 
 const registerFcmToken = async (req, res) => {
     try {
@@ -22,7 +23,9 @@ const registerFcmToken = async (req, res) => {
                 adminId,
                 tenantId: req.user.tenantId || null,
                 branchId: req.user.branchId || null,
-                role: req.user.role
+                role: req.user.role,
+                // A device that was a rider's before must stop getting rider pushes
+                deliveryBoyId: null
             });
         }
 
@@ -50,10 +53,7 @@ const getNotificationHistory = async (req, res) => {
         const limit = parseInt(req.query.limit) || 20;
         const offset = (page - 1) * limit;
 
-        const where = {};
-        if (req.user.tenantId) {
-            where.tenantId = req.user.tenantId;
-        }
+        const where = notificationHistoryWhere(req.user);
 
         const { count, rows } = await Notification.findAndCountAll({
             where,
@@ -80,10 +80,7 @@ const getNotificationHistory = async (req, res) => {
 
 const markNotificationsRead = async (req, res) => {
     try {
-        const where = {};
-        if (req.user.tenantId) {
-            where.tenantId = req.user.tenantId;
-        }
+        const where = notificationHistoryWhere(req.user);
         await Notification.update({ isRead: true }, { where });
         res.json({ success: true });
     } catch (e) {

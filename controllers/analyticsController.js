@@ -1,5 +1,20 @@
 const { Order, Product, Tenant, Branch, CustomerLog, Category } = require('../models');
 const { Op, fn, col } = require('sequelize');
+const { parseActivityPaging, parseBranchFilter, collectLookupIds, enrichActivityLogs } = require('../utils/activityFeed');
+
+// Refresh product/category names for a page of activity logs with one query per table (no N+1).
+const withCurrentNames = async (logs) => {
+    const { productIds, categoryIds } = collectLookupIds(logs);
+    const [products, categories] = await Promise.all([
+        productIds.length ? Product.findAll({ where: { id: productIds }, attributes: ['id', 'name'], raw: true }) : [],
+        categoryIds.length ? Category.findAll({ where: { id: categoryIds }, attributes: ['id', 'name'], raw: true }) : [],
+    ]);
+    return enrichActivityLogs(
+        logs,
+        new Map(products.map(p => [p.id, p.name])),
+        new Map(categories.map(c => [c.id, c.name]))
+    );
+};
 
 const getDashboardAnalytics = async (req, res) => {
     try {
@@ -156,17 +171,7 @@ const getDashboardAnalytics = async (req, res) => {
                 order: [['createdAt', 'DESC']],
                 raw: true
             });
-            response.recentActivity = await Promise.all(recentLogs.map(async (log) => {
-                const data = { ...log };
-                if (data.actionType === 'PRODUCT_VIEWED' && data.details?.productId) {
-                    const prod = await Product.findByPk(data.details.productId, { attributes: ['name'] });
-                    if (prod) data.details.productName = prod.name;
-                } else if (data.actionType === 'CATEGORY_VIEWED' && data.details?.categoryId) {
-                    const cat = await Category.findByPk(data.details.categoryId, { attributes: ['name'] });
-                    if (cat) data.details.categoryName = cat.name;
-                }
-                return data;
-            }));
+            response.recentActivity = await withCurrentNames(recentLogs);
             response.pendingSupport = await CustomerLog.count({
                 where: await req.getScope({ actionType: 'SUPPORT_REQUEST' })
             });
@@ -190,6 +195,53 @@ const getDashboardAnalytics = async (req, res) => {
         res.json(response);
     } catch (e) {
         res.status(500).json({ error: e.message });
+    }
+};
+
+// Full activity feed for the "See more" page: newest first, paginated, optional branch filter.
+// GET /analytics/activity?page=1&limit=20&branchId=<id|all>[&tenantId=<id> for superadmin]
+const getActivityFeed = async (req, res) => {
+    try {
+        const { page, limit, offset } = parseActivityPaging(req.query);
+        const branch = parseBranchFilter(req.query.branchId);
+        if (branch.error) return res.status(400).json({ error: branch.error });
+
+        let where;
+        if (branch.value) {
+            // A specific branch must be one the caller is allowed to see.
+            if (!['superadmin', 'tenant', 'branch'].includes(req.user.role)) {
+                return res.status(403).json({ error: 'Access denied' });
+            }
+            if (req.user.role === 'branch' && Number(req.user.branchId) !== branch.value) {
+                return res.status(403).json({ error: 'Access denied' });
+            }
+            if (req.user.role === 'tenant') {
+                const owned = await Branch.findOne({ where: { id: branch.value, tenantId: req.user.tenantId }, attributes: ['id'] });
+                if (!owned) return res.status(403).json({ error: 'Access denied' });
+            }
+            where = { branchId: branch.value };
+        } else {
+            where = await req.getScope({});
+        }
+
+        const { count, rows } = await CustomerLog.findAndCountAll({
+            where,
+            order: [['createdAt', 'DESC'], ['id', 'DESC']],
+            limit,
+            offset,
+            raw: true
+        });
+
+        res.json({
+            data: await withCurrentNames(rows),
+            total: count,
+            page,
+            limit,
+            totalPages: Math.ceil(count / limit)
+        });
+    } catch (e) {
+        console.error('Failed to load activity feed:', e.message);
+        res.status(500).json({ error: 'Could not load activity. Please try again.' });
     }
 };
 
@@ -258,5 +310,6 @@ const getProductSales = async (req, res) => {
 
 module.exports = {
     getDashboardAnalytics,
+    getActivityFeed,
     getProductSales
 };

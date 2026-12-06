@@ -6,6 +6,7 @@ import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import BranchDeliveryTimeCard from '../components/BranchDeliveryTimeCard';
+import { formatActivity, formatActivityTime } from '../activityFormat';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#38bdf8', '#8b5cf6'];
 
@@ -23,6 +24,7 @@ export default function Dashboard() {
         products: 'today',
         categories: 'today',
         recent_orders: 'today',
+        activity: 'today',
         status_counts: 'today'
     });
     const [customRangePicker, setCustomRangePicker] = useState({ section: null, start: null, end: null });
@@ -177,26 +179,6 @@ export default function Dashboard() {
         if (hour < 12) return 'Good morning';
         if (hour < 17) return 'Good afternoon';
         return 'Good evening';
-    };
-
-    const formatActivity = (log) => {
-        const { details, actionType } = log;
-        switch (actionType) {
-            case 'PRODUCT_VIEWED':
-                return { icon: MousePointer2, text: `Viewed product: ${details.productName || 'Unknown'}`, color: '#6366f1' };
-            case 'SEARCHED':
-                return { icon: Search, text: `Searched for: "${details.query}"`, color: '#f59e0b' };
-            case 'ADDED_TO_CART':
-                return { icon: ShoppingBag, text: `Added to cart: ${details.productName || 'Unknown'}`, color: '#10b981' };
-            case 'CHECKOUT':
-                return { icon: ShoppingCart, text: `Started checkout process`, color: '#ef4444' };
-            case 'CATEGORY_VIEWED':
-                return { icon: BarIcon, text: `Browsed category: ${details.categoryName || 'Unknown'}`, color: '#38bdf8' };
-            case 'SUPPORT_REQUEST':
-                return { icon: Phone, text: `Asked for support`, color: '#8b5cf6' };
-            default:
-                return { icon: Clock, text: actionType.replace(/_/g, ' '), color: 'var(--text-muted)' };
-        }
     };
 
     if (!analytics) return <div className="loading-content">Loading Intelligence...</div>;
@@ -405,14 +387,22 @@ export default function Dashboard() {
                             <div>
                                 <h3 style={{ fontSize: '16px' }}>Live Activity</h3>
                             </div>
-                            <CardFilter section="activity" />
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <CardFilter section="activity" />
+                                <button
+                                    className="btn-link-see-more"
+                                    onClick={() => navigate('/admin/activity')}
+                                >
+                                    See more
+                                </button>
+                            </div>
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginTop: '10px' }}>
                             {analytics.recentActivity?.map((log, i) => {
                                 const act = formatActivity(log);
                                 const Icon = act.icon;
                                 return (
-                                    <div key={i} style={{ display: 'flex', gap: '14px' }}>
+                                    <div key={log.id ?? i} style={{ display: 'flex', gap: '14px' }}>
                                         <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: `${act.color}15`, color: act.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                                             <Icon size={16} />
                                         </div>
@@ -420,7 +410,7 @@ export default function Dashboard() {
                                             <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', lineHeight: 1.4 }}>{act.text}</div>
                                             <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', display: 'flex', justifyContent: 'space-between' }}>
                                                 <span>{log.customerPhone}</span>
-                                                <span>{new Date(log.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                                <span>{formatActivityTime(log.createdAt)}</span>
                                             </div>
                                         </div>
                                     </div>

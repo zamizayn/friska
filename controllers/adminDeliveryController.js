@@ -136,7 +136,7 @@ const assignDeliveryBoy = async (req, res) => {
                 sendToTenant(tenantId, `📦 Order #${order.id} Assigned`,
                     `Assigned to ${deliveryBoy.name} (${deliveryBoy.phone})`,
                     'order_update',
-                    { orderId: order.id, deliveryBoyId }
+                    { orderId: order.id, deliveryBoyId, branchId: order.branchId }
                 ).catch(() => {});
             }
         } else {

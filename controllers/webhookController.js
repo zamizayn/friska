@@ -440,6 +440,9 @@ const saveCustomerAddress = async (from, text, formattedAddress, latitude, longi
 // The welcome message. When the web catalog is set up it carries a button that opens the catalog with this customer's
 // personal key in the link, so the catalog already knows who they are (saved addresses, no WhatsApp code).
 const WELCOME_BODY_LIMIT = 1024; // WhatsApp's limit for a button message's text
+// WhatsApp can't style button text, so the label uses Unicode mathematical bold letters ("SHOP NOW")
+const CATALOG_BUTTON_LABEL = '𝗦𝗛𝗢𝗣 𝗡𝗢𝗪';
+
 const sendWelcome = async (from, welcomeMsg, session, tenant) => {
     const link = catalogAccess.catalogLink(tenant, from);
     if (!link) return await sendTextMessage(from, welcomeMsg, session.config);
@@ -447,7 +450,7 @@ const sendWelcome = async (from, welcomeMsg, session, tenant) => {
     const fits = welcomeMsg.length <= WELCOME_BODY_LIMIT;
     try {
         if (!fits) await sendTextMessage(from, welcomeMsg, session.config);
-        await sendCtaUrlMessage(from, fits ? welcomeMsg : 'Shop on our web catalog 👇', 'Shop on Web Catalog', link,
+        await sendCtaUrlMessage(from, fits ? welcomeMsg : 'Shop on our web catalog 👇', CATALOG_BUTTON_LABEL, link,
             session.config, 'Your personal link, please do not share it');
     } catch (e) {
         // The greeting must not be lost because the button failed: fall back to a plain welcome

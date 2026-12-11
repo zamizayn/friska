@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { sendableRetailerIds } = require('../utils/metaCatalog');
 
 // Every send to the Graph API gives up after this long. Without a limit a stalled connection held the
 // customer's reply (and every message after it in that handler) indefinitely.
@@ -426,6 +427,63 @@ const getProductMetaStatus = async (retailerId, config) => {
     }
 };
 
+// Meta's review status for catalog items, cached so the "Hi" menu doesn't wait on Meta for every greeting.
+// key `${catalogId}:${retailerId}` -> { sendable, at }
+const CATALOG_STATUS_TTL_MS = 10 * 60 * 1000;
+const catalogStatusCache = new Map();
+
+/**
+ * Of these retailer ids, the ones Meta will accept in a product_list message (in the catalog, approved, published).
+ * Returns null when Meta can't be asked, so the caller can decide what to do without the check.
+ */
+const getSendableRetailerIds = async (retailerIds, config = {}) => {
+    const { catalogId, whatsappToken } = config;
+    const ids = [...new Set(retailerIds.filter(Boolean).map(String))];
+    if (!catalogId || !whatsappToken || ids.length === 0) return null;
+
+    const now = Date.now();
+    const sendable = new Set();
+    const unknown = [];
+    for (const id of ids) {
+        const hit = catalogStatusCache.get(`${catalogId}:${id}`);
+        if (hit && now - hit.at < CATALOG_STATUS_TTL_MS) {
+            if (hit.sendable) sendable.add(id);
+        } else {
+            unknown.push(id);
+        }
+    }
+    if (unknown.length === 0) return sendable;
+
+    try {
+        const version = config.version || process.env.GRAPH_API_VERSION || 'v21.0';
+        const res = await graph.get(`https://graph.facebook.com/${version}/${catalogId}/products`, {
+            params: {
+                filter: JSON.stringify({ retailer_id: { is_any: unknown } }),
+                fields: 'retailer_id,review_status,visibility,availability',
+                limit: 100
+            },
+            headers: { Authorization: `Bearer ${whatsappToken}` },
+            timeout: 5000
+        });
+        const rows = res.data?.data || [];
+        const ok = sendableRetailerIds(rows);
+        const rejected = rows.filter(r => !ok.has(String(r.retailer_id)));
+        if (rejected.length) {
+            console.warn('[Meta Catalog] Not sendable yet:', rejected.map(r => `${r.retailer_id} (${r.review_status || 'no review'}, ${r.visibility || '-'})`).join(', '));
+        }
+        const missing = unknown.filter(id => !rows.some(r => String(r.retailer_id) === id));
+        if (missing.length) console.warn('[Meta Catalog] Not in the Meta catalog:', missing.join(', '));
+        for (const id of unknown) {
+            catalogStatusCache.set(`${catalogId}:${id}`, { sendable: ok.has(id), at: now });
+            if (ok.has(id)) sendable.add(id);
+        }
+        return sendable;
+    } catch (e) {
+        console.error('[Meta Catalog] Could not check review status:', e.response?.data || e.message);
+        return null;
+    }
+};
+
 const sendTemplateMessage = async (to, templateName, bodyParams, config = {}, headerImage = null) => {
     try {
         const components = [];
@@ -475,5 +533,6 @@ module.exports = {
     uploadMedia,
     getMediaUrl,
     syncProductToMeta,
-    getProductMetaStatus
+    getProductMetaStatus,
+    getSendableRetailerIds
 };

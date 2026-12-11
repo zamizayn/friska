@@ -8,7 +8,8 @@ const {
     sendMultiProductMessage,
     sendCarouselMessage,
     sendLocationRequest,
-    sendTypingIndicator
+    sendTypingIndicator,
+    getSendableRetailerIds
 } = require('../services/whatsappService');
 
 const {
@@ -40,6 +41,7 @@ const { parseAddressRef, parseNewAddress, addressCoords } = require('../utils/sa
 const { parseVisualCatalogItems } = require('../utils/catalogOrder');
 const { branchDeliveryLine } = require('../utils/deliveryTime');
 const { isGreeting, isMenuTriggerId } = require('../utils/greeting');
+const { pickSendable } = require('../utils/metaCatalog');
 
 // =========================
 // In-Memory State
@@ -440,6 +442,10 @@ const saveCustomerAddress = async (from, text, formattedAddress, latitude, longi
 // =========================
 // Handler: Home Menu
 // =========================
+// Featured products on the "Hi" menu, and how many to look through to find that many Meta-approved ones
+const FEATURED_COUNT = 5;
+const FEATURED_CANDIDATES = 30;
+
 const handleHomeMenu = async (from, session, tenant, customer) => {
     session.state = 'START';
     session.categoryId = null;
@@ -466,13 +472,23 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
             if (branches.length > 1) pickBranch = true;
             else if (branches.length === 1) queryBranchId = branches[0].id;
         }
-        const products = queryBranchId
-            ? await Product.findAll({
-                where: { branchId: queryBranchId, stock: { [Op.or]: [{ [Op.gt]: 0 }, { [Op.eq]: null }] } },
-                limit: 5,
-                order: [['priority', 'ASC'], ['name', 'ASC']]
-            })
-            : [];
+        if (!queryBranchId) return { pickBranch, products: [] };
+
+        const useCatalog = session.catalogId && tenant.displayMode !== 'carousel' && tenant.displayMode !== 'list';
+        const candidates = await Product.findAll({
+            where: { branchId: queryBranchId, stock: { [Op.or]: [{ [Op.gt]: 0 }, { [Op.eq]: null }] } },
+            // In catalog mode look further down the list, so unapproved items can be skipped and 5 still shown
+            limit: useCatalog ? FEATURED_CANDIDATES : FEATURED_COUNT,
+            order: [['priority', 'ASC'], ['name', 'ASC']]
+        });
+        if (!useCatalog) return { pickBranch, products: candidates };
+
+        // Meta rejects the whole product list if any item is missing from the catalog or not approved
+        const sendableIds = await getSendableRetailerIds(candidates.map(p => p.retailerId),
+            { catalogId: session.catalogId, whatsappToken: session.config.whatsappToken });
+        const products = sendableIds
+            ? pickSendable(candidates, sendableIds, FEATURED_COUNT)
+            : candidates.slice(0, FEATURED_COUNT); // Meta couldn't be asked: try as before
         return { pickBranch, products };
     })();
     // Handled below; this stops an early failure from being reported as unhandled while the welcome is sent

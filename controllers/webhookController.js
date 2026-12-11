@@ -8,8 +8,7 @@ const {
     sendMultiProductMessage,
     sendCarouselMessage,
     sendLocationRequest,
-    sendTypingIndicator,
-    getSendableRetailerIds
+    sendTypingIndicator
 } = require('../services/whatsappService');
 
 const {
@@ -41,7 +40,6 @@ const { parseAddressRef, parseNewAddress, addressCoords } = require('../utils/sa
 const { parseVisualCatalogItems } = require('../utils/catalogOrder');
 const { branchDeliveryLine } = require('../utils/deliveryTime');
 const { isGreeting, isMenuTriggerId } = require('../utils/greeting');
-const { pickSendable } = require('../utils/metaCatalog');
 const { publicImageUrl, createImageChecker } = require('../utils/publicImage');
 
 // Fetches product images the way Meta does, so one image Meta can't download doesn't fail a whole carousel
@@ -461,48 +459,6 @@ const saveCustomerAddress = async (from, text, formattedAddress, latitude, longi
 // =========================
 // Handler: Home Menu
 // =========================
-// Featured products on the "Hi" menu, and how many to look through to find that many Meta-approved ones
-const FEATURED_COUNT = 5;
-const FEATURED_CANDIDATES = 30;
-const FEATURED_CHECKED = 15; // carousel mode: images checked per "Hi" (the rest only if these fail)
-
-// The featured products of one branch: in stock and, in catalog mode, approved in the Meta catalog
-// Featured products barely change between two "Hi" messages, so remember them for a minute: the database
-// query and the image / Meta approval checks then run once a minute instead of once per greeting.
-const FEATURED_CACHE_MS = 60 * 1000;
-const featuredCache = new Map(); // `${tenantId}:${branchId}:${mode}` -> { at, products }
-
-const loadFeaturedProducts = async (branchId, session, tenant) => {
-    const useCatalog = session.catalogId && tenant.displayMode !== 'carousel' && tenant.displayMode !== 'list';
-    const key = `${tenant.id}:${branchId}:${useCatalog ? 'catalog' : 'carousel'}`;
-    const hit = featuredCache.get(key);
-    if (hit && Date.now() - hit.at < FEATURED_CACHE_MS) return hit.products;
-    const products = await queryFeaturedProducts(branchId, session, tenant, useCatalog);
-    featuredCache.set(key, { at: Date.now(), products });
-    return products;
-};
-
-const queryFeaturedProducts = async (branchId, session, tenant, useCatalog) => {
-    const candidates = await Product.findAll({
-        where: { branchId, stock: { [Op.or]: [{ [Op.gt]: 0 }, { [Op.eq]: null }] } },
-        // Look further down the list, so products Meta can't show can be skipped and 5 still shown
-        limit: FEATURED_CANDIDATES,
-        order: [['priority', 'ASC'], ['name', 'ASC']]
-    });
-    // Carousel mode: every card needs an image Meta can download
-    if (!useCatalog) {
-        const reachable = await withReachableImages(candidates.slice(0, FEATURED_CHECKED));
-        return reachable.slice(0, FEATURED_COUNT).map(c => c.product);
-    }
-
-    // Meta rejects the whole product list if any item is missing from the catalog or not approved
-    const sendableIds = await getSendableRetailerIds(candidates.map(p => p.retailerId),
-        { catalogId: session.catalogId, whatsappToken: session.config.whatsappToken });
-    return sendableIds
-        ? pickSendable(candidates, sendableIds, FEATURED_COUNT)
-        : candidates.filter(p => p.retailerId).slice(0, FEATURED_COUNT); // Meta couldn't be asked: try as before
-};
-
 const handleHomeMenu = async (from, session, tenant, customer) => {
     session.state = 'START';
     session.categoryId = null;
@@ -519,65 +475,11 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
             `Welcome to *{{tenant_name}}*! 🛍️ We're excited to help you find precisely what you're looking for today. Feel free to browse our catalogs and reach out if you have any questions! ✨`,
             { tenant_name: tenant.name });
 
-    // Look up the featured products while the welcome message is on its way, instead of after it
-    const featuredPromise = (async () => {
-        const branches = await Branch.findAll({ where: { tenantId: tenant.id }, attributes: ['id'], order: [['id', 'ASC']] });
-        // Several branches and none chosen yet: prices and stock differ by branch, so ask which one first
-        if (!session.branchId && branches.length > 1) return { pickBranch: true, products: [] };
-
-        // The customer's branch first, then the others: if it has nothing to show, use the first branch that does
-        const order = [session.branchId || branches[0]?.id, ...branches.map(b => b.id)]
-            .filter((id, i, all) => id && all.indexOf(id) === i);
-        for (const branchId of order) {
-            const products = await loadFeaturedProducts(branchId, session, tenant);
-            if (products.length === 0) continue;
-            if (session.branchId && branchId !== session.branchId) {
-                console.log(`[HomeMenu] Branch ${session.branchId} has no featured products to show, switching ${from} to branch ${branchId}`);
-                Customer.update({ branchId }, { where: { phone: from } })
-                    .catch(e => console.error('Failed to update customer branch:', e.message));
-            }
-            session.branchId = branchId;
-            return { pickBranch: false, products };
-        }
-        return { pickBranch: false, products: [] };
-    })();
-    featuredPromise.catch(() => { });
-
-    // Send the welcome message first as a text message to guarantee it is received
-    const t0 = Date.now();
+    // The greeting is just the welcome and the menu: no product message here, so a reply never waits on
+    // product lookups, image downloads or Meta's catalog review. Products are one tap away (Browse Store / All Products).
+    const startedAt = Date.now();
     await sendTextMessage(from, welcomeMsg, session.config);
-    const tWelcome = Date.now() - t0;
-
-    // Shows the featured products (or the branch list). Never throws: the menu must still go out.
-    const sendFeatured = async (featured) => {
-        const started = Date.now();
-        try {
-            const { pickBranch, products } = featured;
-            if (!pickBranch && products.length === 0) {
-                console.warn(`[HomeMenu] No featured products to show for branch ${session.branchId} (catalog ${session.catalogId || 'none'}, mode ${tenant.displayMode})`);
-            }
-            if (pickBranch) {
-                await sendBranchList(from, session, tenant);
-            } else if (products.length > 0) {
-                if (session.catalogId && tenant.displayMode !== 'carousel' && tenant.displayMode !== 'list') {
-                    const productItems = buildUniqueRetailerItems(products);
-                    if (productItems.length > 0) {
-                        const sections = [{ title: 'Our Featured Collection', product_items: productItems }];
-                        await sendMultiProductMessage(from, session.catalogId, `🛍️ ${tenant.name}`, 'Check out our featured products below:', sections, session.config);
-                    } else {
-                        console.warn(`[HomeMenu] Featured products have no Meta retailer id, nothing sent: ${products.map(p => p.id).join(', ')}`);
-                    }
-                } else {
-                    await sendProductsAsCarousel(from, products, 'Check out our featured products below:', session);
-                }
-            }
-        } catch (e) {
-            console.error('[HomeMenu] Error showing products:', e.response?.data || e.message);
-        }
-        return Date.now() - started;
-    };
-
-    const sendMenu = () => sendListMessage(from, '🏠 Explore more options below:', 'Main Menu', [
+    await sendListMessage(from, '🏠 Explore more options below:', 'Main Menu', [
         {
             title: '🛒 Shopping',
             rows: [
@@ -603,24 +505,7 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
             ]
         }
     ], session.config);
-
-    // Customers shouldn't wait on the product lookup: give it a moment (so the usual order, products then menu,
-    // is kept when it's quick), otherwise send the menu now and the products as soon as they're ready.
-    const GRACE_MS = 1200;
-    const early = await Promise.race([
-        featuredPromise.catch(() => ({ pickBranch: false, products: [] })),
-        new Promise(resolve => setTimeout(() => resolve(null), GRACE_MS))
-    ]);
-    const tWaited = Date.now() - t0 - tWelcome;
-    let tSend;
-    if (early) {
-        tSend = await sendFeatured(early);
-        await sendMenu();
-    } else {
-        await sendMenu();
-        tSend = await sendFeatured(await featuredPromise.catch(() => ({ pickBranch: false, products: [] })));
-    }
-    console.log(`[HomeMenu] welcome ${tWelcome}ms | waited for products ${tWaited}ms${early ? '' : ' (menu sent first)'} | product message ${tSend}ms`);
+    console.log(`[HomeMenu] welcome and menu sent in ${Date.now() - startedAt}ms`);
 };
 
 // =========================

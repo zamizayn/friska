@@ -42,6 +42,7 @@ const { parseVisualCatalogItems } = require('../utils/catalogOrder');
 const { branchDeliveryLine } = require('../utils/deliveryTime');
 const { isGreeting, isMenuTriggerId } = require('../utils/greeting');
 const { pickSendable } = require('../utils/metaCatalog');
+const { publicImageUrl } = require('../utils/publicImage');
 
 // =========================
 // In-Memory State
@@ -451,11 +452,12 @@ const loadFeaturedProducts = async (branchId, session, tenant) => {
     const useCatalog = session.catalogId && tenant.displayMode !== 'carousel' && tenant.displayMode !== 'list';
     const candidates = await Product.findAll({
         where: { branchId, stock: { [Op.or]: [{ [Op.gt]: 0 }, { [Op.eq]: null }] } },
-        // In catalog mode look further down the list, so unapproved items can be skipped and 5 still shown
-        limit: useCatalog ? FEATURED_CANDIDATES : FEATURED_COUNT,
+        // Look further down the list, so products Meta can't show can be skipped and 5 still shown
+        limit: FEATURED_CANDIDATES,
         order: [['priority', 'ASC'], ['name', 'ASC']]
     });
-    if (!useCatalog) return candidates;
+    // Carousel mode: every card needs an image Meta can download
+    if (!useCatalog) return candidates.filter(p => publicImageUrl(p.image)).slice(0, FEATURED_COUNT);
 
     // Meta rejects the whole product list if any item is missing from the catalog or not approved
     const sendableIds = await getSendableRetailerIds(candidates.map(p => p.retailerId),
@@ -580,11 +582,22 @@ const buildUniqueRetailerItems = (products) => {
 // Helper: Send products as carousel, returns bool
 // =========================
 const sendProductsAsCarousel = async (from, products, bodyText, session) => {
-    if (products.length === 1) {
-        await sendProductCardMessage(from, products[0], session.config);
+    // Every card needs an image Meta can download; one broken link fails the whole carousel (error 131053)
+    const withImages = products
+        .map(p => ({ product: p, image: publicImageUrl(p.image) }))
+        .filter(x => x.image);
+    if (withImages.length < products.length) {
+        const skipped = products.filter(p => !publicImageUrl(p.image));
+        console.warn(`[Carousel] Skipped products without a public image: ${skipped.map(p => `${p.id} (${p.image || 'no image'})`).join(', ')}`);
+    }
+    if (withImages.length === 0) return false;
+
+    if (withImages.length === 1) {
+        const { product, image } = withImages[0];
+        await sendProductCardMessage(from, { ...product.get?.({ plain: true }) ?? product, image }, session.config);
     } else {
-        const cards = products.map(p => ({
-            image: p.image || 'https://via.placeholder.com/600x400?text=No+Image',
+        const cards = withImages.slice(0, 10).map(({ product: p, image }) => ({
+            image,
             title: p.name.slice(0, 32),
             buttons: [
                 { id: `product_${p.id}`, title: 'View Details' },

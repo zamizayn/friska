@@ -96,6 +96,33 @@ const sendListMessage = async (to, bodyText, buttonText, sections, config = {}) 
     }
 };
 
+// WhatsApp limits: body 1024 characters, button text 20, footer 60
+const ctaUrlPayload = (to, bodyText, buttonText, url, footerText) => ({
+    messaging_product: 'whatsapp',
+    to,
+    type: 'interactive',
+    interactive: {
+        type: 'cta_url',
+        body: { text: String(bodyText).slice(0, 1024) },
+        ...(footerText ? { footer: { text: String(footerText).slice(0, 60) } } : {}),
+        action: {
+            name: 'cta_url',
+            parameters: { display_text: String(buttonText).slice(0, 20), url }
+        }
+    }
+});
+
+// A message with one button that opens a link
+const sendCtaUrlMessage = async (to, bodyText, buttonText, url, config = {}, footerText = '') => {
+    try {
+        await graph.post(getUrl(config), ctaUrlPayload(to, bodyText, buttonText, url, footerText), { headers: getHeaders(config) });
+    } catch (error) {
+        // The link carries a personal key, so it is never logged
+        console.error('WhatsApp Link Button Error:', error.response?.data || error.message);
+        throw error;
+    }
+};
+
 const sendImageMessage = async (to, imageUrl, caption = '', config = {}) => {
     try {
         await graph.post(getUrl(config), {
@@ -519,6 +546,8 @@ const sendTemplateMessage = async (to, templateName, bodyParams, config = {}, he
 module.exports = {
     sendTextMessage,
     sendButtonMessage,
+    sendCtaUrlMessage,
+    ctaUrlPayload,
     sendListMessage,
     sendImageMessage,
     sendVideoMessage,

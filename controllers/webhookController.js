@@ -8,7 +8,8 @@ const {
     sendMultiProductMessage,
     sendCarouselMessage,
     sendLocationRequest,
-    sendTypingIndicator
+    sendTypingIndicator,
+    sendCtaUrlMessage
 } = require('../services/whatsappService');
 
 const {
@@ -28,7 +29,6 @@ const moment = require('moment-timezone');
 const notificationService = require('../services/notificationService');
 const { sequelize } = require('../models');
 const { createPaymentLink } = require('../services/paymentService');
-const aiService = require('../services/aiService');
 const { calculateDistance } = require('../utils/distance');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { getLaunchStatus } = require('../services/launchService');
@@ -459,6 +459,25 @@ const saveCustomerAddress = async (from, text, formattedAddress, latitude, longi
 // =========================
 // Handler: Home Menu
 // =========================
+// The welcome message. When the web catalog is set up it carries a button that opens the catalog with this customer's
+// personal key in the link, so the catalog already knows who they are (saved addresses, no WhatsApp code).
+const WELCOME_BODY_LIMIT = 1024; // WhatsApp's limit for a button message's text
+const sendWelcome = async (from, welcomeMsg, session, tenant) => {
+    const link = catalogAccess.catalogLink(tenant, from);
+    if (!link) return await sendTextMessage(from, welcomeMsg, session.config);
+
+    const fits = welcomeMsg.length <= WELCOME_BODY_LIMIT;
+    try {
+        if (!fits) await sendTextMessage(from, welcomeMsg, session.config);
+        await sendCtaUrlMessage(from, fits ? welcomeMsg : 'Shop on our web catalog 👇', 'Shop on Web Catalog', link,
+            session.config, 'Your personal link, please do not share it');
+    } catch (e) {
+        // The greeting must not be lost because the button failed: fall back to a plain welcome
+        console.error('[HomeMenu] Web catalog button failed:', e.response?.data || e.message);
+        if (fits) await sendTextMessage(from, welcomeMsg, session.config);
+    }
+};
+
 const handleHomeMenu = async (from, session, tenant, customer) => {
     session.state = 'START';
     session.categoryId = null;
@@ -478,7 +497,7 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
     // The greeting is just the welcome and the menu: no product message here, so a reply never waits on
     // product lookups, image downloads or Meta's catalog review. Products are one tap away (Browse Store / All Products).
     const startedAt = Date.now();
-    await sendTextMessage(from, welcomeMsg, session.config);
+    await sendWelcome(from, welcomeMsg, session, tenant);
     await sendListMessage(from, '🏠 Explore more options below:', 'Main Menu', [
         {
             title: '🛒 Shopping',
@@ -2008,19 +2027,6 @@ const handleDefault = async (from, text, session, tenant) => {
             [{ id: 'shop', title: 'Shop' }, { id: 'cart', title: 'Cart' }, { id: 'track', title: 'Track Order' }],
             session.config);
         return;
-    }
-
-    // AI response for plain conversational text (not button payloads)
-    if (text && text.length > 2 && !text.includes('_')) {
-        try {
-            const aiReply = await aiService.generateSupportResponse(tenant, session, text);
-            if (aiReply) {
-                await sendTextMessage(from, aiReply, session.config);
-                return;
-            }
-        } catch (e) {
-            console.error('[AI] generateSupportResponse error:', e.message);
-        }
     }
 
     // Final fallback

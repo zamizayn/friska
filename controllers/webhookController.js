@@ -42,7 +42,25 @@ const { parseVisualCatalogItems } = require('../utils/catalogOrder');
 const { branchDeliveryLine } = require('../utils/deliveryTime');
 const { isGreeting, isMenuTriggerId } = require('../utils/greeting');
 const { pickSendable } = require('../utils/metaCatalog');
-const { publicImageUrl } = require('../utils/publicImage');
+const { publicImageUrl, createImageChecker } = require('../utils/publicImage');
+
+// Fetches product images the way Meta does, so one image Meta can't download doesn't fail a whole carousel
+const imageChecker = createImageChecker({ get: (url, opts) => axios.get(url, opts) });
+
+// Products whose image Meta can download, each with the link to send. Order is kept; checks run in parallel.
+const withReachableImages = async (products) => {
+    const checked = await Promise.all(products.map(async (product) => {
+        const image = publicImageUrl(product.image);
+        if (!image) return { product, image: null, reason: product.image ? 'not a public link' : 'no image' };
+        const result = await imageChecker.check(image);
+        return { product, image: result.ok ? image : null, reason: result.reason };
+    }));
+    const skipped = checked.filter(c => !c.image);
+    if (skipped.length) {
+        console.warn(`[Images] Skipped (Meta can't download): ${skipped.map(c => `#${c.product.id} ${c.product.name} -> ${c.reason} | ${c.product.image || 'none'}`).join(' ; ')}`);
+    }
+    return checked.filter(c => c.image);
+};
 
 // =========================
 // In-Memory State
@@ -446,6 +464,7 @@ const saveCustomerAddress = async (from, text, formattedAddress, latitude, longi
 // Featured products on the "Hi" menu, and how many to look through to find that many Meta-approved ones
 const FEATURED_COUNT = 5;
 const FEATURED_CANDIDATES = 30;
+const FEATURED_CHECKED = 15; // carousel mode: images checked per "Hi" (the rest only if these fail)
 
 // The featured products of one branch: in stock and, in catalog mode, approved in the Meta catalog
 const loadFeaturedProducts = async (branchId, session, tenant) => {
@@ -457,7 +476,10 @@ const loadFeaturedProducts = async (branchId, session, tenant) => {
         order: [['priority', 'ASC'], ['name', 'ASC']]
     });
     // Carousel mode: every card needs an image Meta can download
-    if (!useCatalog) return candidates.filter(p => publicImageUrl(p.image)).slice(0, FEATURED_COUNT);
+    if (!useCatalog) {
+        const reachable = await withReachableImages(candidates.slice(0, FEATURED_CHECKED));
+        return reachable.slice(0, FEATURED_COUNT).map(c => c.product);
+    }
 
     // Meta rejects the whole product list if any item is missing from the catalog or not approved
     const sendableIds = await getSendableRetailerIds(candidates.map(p => p.retailerId),
@@ -583,13 +605,7 @@ const buildUniqueRetailerItems = (products) => {
 // =========================
 const sendProductsAsCarousel = async (from, products, bodyText, session) => {
     // Every card needs an image Meta can download; one broken link fails the whole carousel (error 131053)
-    const withImages = products
-        .map(p => ({ product: p, image: publicImageUrl(p.image) }))
-        .filter(x => x.image);
-    if (withImages.length < products.length) {
-        const skipped = products.filter(p => !publicImageUrl(p.image));
-        console.warn(`[Carousel] Skipped products without a public image: ${skipped.map(p => `${p.id} (${p.image || 'no image'})`).join(', ')}`);
-    }
+    const withImages = await withReachableImages(products);
     if (withImages.length === 0) return false;
 
     if (withImages.length === 1) {

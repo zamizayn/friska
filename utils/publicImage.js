@@ -24,3 +24,53 @@ const publicImageUrl = (image, publicBaseUrl = process.env.PUBLIC_BASE_URL) => {
 };
 
 module.exports = { publicImageUrl };
+
+// ---------------------------------------------------------------------------------------------
+// Reachability: a public-looking link can still fail for Meta (hotlink protection on Google/other
+// thumbnails, dead links, a proxy answering 503). Meta then fails the WHOLE carousel with 131053, so
+// we fetch each image the way Meta does and only send the ones that answer with an image.
+// ---------------------------------------------------------------------------------------------
+const META_USER_AGENT = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // WhatsApp's image limit
+const OK_TTL_MS = 30 * 60 * 1000;
+const FAIL_TTL_MS = 5 * 60 * 1000;
+
+// get(url, opts) is axios-compatible; injected so tests don't touch the network
+const createImageChecker = ({ get, now = Date.now, timeoutMs = 4000 }) => {
+    const cache = new Map(); // url -> { ok, reason, at }
+
+    const probe = async (url) => {
+        try {
+            const res = await get(url, {
+                timeout: timeoutMs,
+                responseType: 'stream',
+                maxRedirects: 3,
+                validateStatus: () => true,
+                headers: { 'User-Agent': META_USER_AGENT, Range: 'bytes=0-0', Accept: 'image/*' }
+            });
+            res.data?.destroy?.(); // we only need the headers
+            if (res.status !== 200 && res.status !== 206) return { ok: false, reason: `HTTP ${res.status}` };
+            const type = String(res.headers?.['content-type'] || '');
+            if (!type.startsWith('image/')) return { ok: false, reason: `not an image (${type || 'no content-type'})` };
+            const range = String(res.headers?.['content-range'] || '');
+            const total = Number(range.split('/')[1] || res.headers?.['content-length']);
+            if (total > MAX_IMAGE_BYTES) return { ok: false, reason: `too large (${total} bytes)` };
+            return { ok: true };
+        } catch (e) {
+            return { ok: false, reason: e.code || e.message };
+        }
+    };
+
+    // -> { ok, reason }; results are remembered so "hi" doesn't wait on every image every time
+    const check = async (url) => {
+        const hit = cache.get(url);
+        if (hit && now() - hit.at < (hit.ok ? OK_TTL_MS : FAIL_TTL_MS)) return hit;
+        const result = { ...(await probe(url)), at: now() };
+        cache.set(url, result);
+        return result;
+    };
+
+    return { check };
+};
+
+module.exports.createImageChecker = createImageChecker;

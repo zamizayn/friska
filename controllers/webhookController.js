@@ -40,6 +40,7 @@ const { parseAddressRef, parseNewAddress, addressCoords } = require('../utils/sa
 const { parseVisualCatalogItems } = require('../utils/catalogOrder');
 const { branchDeliveryLine } = require('../utils/deliveryTime');
 const { isGreeting, isMenuTriggerId } = require('../utils/greeting');
+const { parseWebhookBatch, profileNameFor } = require('../utils/webhookBatch');
 const { publicImageUrl, createImageChecker } = require('../utils/publicImage');
 
 // Fetches product images the way Meta does, so one image Meta can't download doesn't fail a whole carousel
@@ -2038,10 +2039,7 @@ const handleDefault = async (from, text, session, tenant) => {
 // =========================
 // Main Webhook Controller
 // =========================
-const receiveWebhook = async (req, res) => {
-    // Acknowledge immediately — WhatsApp requires a fast 200
-    res.sendStatus(200);
-
+const processIncomingMessage = async (value, message) => {
     // Who to apologise to if something unexpected fails while handling this message
     let replyTarget = null;
     // How long each message took to handle, so slow replies show up in the server log
@@ -2049,28 +2047,17 @@ const receiveWebhook = async (req, res) => {
     let timingLabel = null;
 
     try {
-        const entry = req.body.entry?.[0];
-        const change = entry?.changes?.[0];
-        const metadata = change?.value?.metadata;
-        const message = change?.value?.messages?.[0];
-        const statuses = change?.value?.statuses?.[0];
-
-        if (statuses) {
-            console.log(`[Webhook Status] Status Update for message ${statuses.id} to ${statuses.recipient_id} | status: ${statuses.status}`);
-            if (statuses.status === 'failed' && statuses.errors) {
-                console.error(`[Webhook Status ERROR] Message delivery failed:`, JSON.stringify(statuses.errors, null, 2));
-            }
-            return;
-        }
-
+        const metadata = value?.metadata;
         if (!message || !metadata) return;
 
         const from = message.from;
         const msgId = message.id;
         const phoneNumberId = metadata.phone_number_id;
-        const profileName = change?.value?.contacts?.[0]?.profile?.name || '';
+        const profileName = profileNameFor(value, from);
+        // How long ago the customer sent it (Meta's timestamp): tells a late delivery from a slow reply
+        const ageSec = Math.max(0, Math.round(Date.now() / 1000 - Number(message.timestamp)));
 
-        console.log(`[Webhook] Incoming from ${from} via ${phoneNumberId} | msg: ${msgId}`);
+        console.log(`[Webhook] Incoming from ${from} via ${phoneNumberId} | msg: ${msgId}${Number.isFinite(ageSec) ? ` | sent ${ageSec}s ago` : ''}`);
 
         // ── Deduplication ──────────────────────────────────────────────
         if (isDuplicateMessage(from, msgId)) {
@@ -2621,6 +2608,34 @@ const receiveWebhook = async (req, res) => {
             const ms = Date.now() - startedAt;
             (ms > 5000 ? console.warn : console.log)(`[Webhook] Handled ${timingLabel} in ${ms}ms`);
         }
+    }
+};
+
+// =========================
+// Webhook entry point
+// One call from Meta can hold many messages and statuses: handle all of them. Customers are handled in
+// parallel; one customer's messages stay in order.
+// =========================
+const receiveWebhook = async (req, res) => {
+    // Acknowledge immediately — WhatsApp requires a fast 200
+    res.sendStatus(200);
+
+    try {
+        const { statuses, conversations } = parseWebhookBatch(req.body);
+
+        for (const status of statuses) {
+            console.log(`[Webhook Status] Status Update for message ${status.id} to ${status.recipient_id} | status: ${status.status}`);
+            if (status.status === 'failed' && status.errors) {
+                console.error(`[Webhook Status ERROR] Message delivery failed:`, JSON.stringify(status.errors, null, 2));
+            }
+        }
+
+        if (conversations.length > 1) console.log(`[Webhook] Batch of ${conversations.length} customers`);
+        await Promise.all(conversations.map(async (queue) => {
+            for (const { value, message } of queue) await processIncomingMessage(value, message);
+        }));
+    } catch (error) {
+        console.error('[Webhook] Unhandled batch error:', error.message);
     }
 };
 

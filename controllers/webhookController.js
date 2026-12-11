@@ -39,6 +39,7 @@ const catalogLinkRequests = require('../services/catalogLinkRequests');
 const { parseAddressRef, parseNewAddress, addressCoords } = require('../utils/savedAddress');
 const { parseVisualCatalogItems } = require('../utils/catalogOrder');
 const { branchDeliveryLine } = require('../utils/deliveryTime');
+const { isGreeting, isMenuTriggerId } = require('../utils/greeting');
 
 // =========================
 // In-Memory State
@@ -455,44 +456,49 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
             `Welcome to *{{tenant_name}}*! 🛍️ We're excited to help you find precisely what you're looking for today. Feel free to browse our catalogs and reach out if you have any questions! ✨`,
             { tenant_name: tenant.name });
 
-    // Send the welcome message first as a text message to guarantee it is received
-    await sendTextMessage(from, welcomeMsg, session.config);
-
-    let productsShown = false;
-    let queryBranchId = session.branchId;
-    if (!queryBranchId) {
-        const branches = await Branch.findAll({ where: { tenantId: tenant.id }, attributes: ['id'] });
-        if (branches.length > 1) {
-            // Prices and stock differ by branch, so ask which one before showing products
-            await sendBranchList(from, session, tenant);
-        } else if (branches.length === 1) {
-            queryBranchId = branches[0].id;
+    // Look up the featured products while the welcome message is on its way, instead of after it
+    const featuredPromise = (async () => {
+        let queryBranchId = session.branchId;
+        let pickBranch = false;
+        if (!queryBranchId) {
+            const branches = await Branch.findAll({ where: { tenantId: tenant.id }, attributes: ['id'] });
+            // Prices and stock differ by branch, so with several branches ask which one before showing products
+            if (branches.length > 1) pickBranch = true;
+            else if (branches.length === 1) queryBranchId = branches[0].id;
         }
-    }
-
-    if (queryBranchId) {
-        try {
-            const products = await Product.findAll({
+        const products = queryBranchId
+            ? await Product.findAll({
                 where: { branchId: queryBranchId, stock: { [Op.or]: [{ [Op.gt]: 0 }, { [Op.eq]: null }] } },
                 limit: 5,
                 order: [['priority', 'ASC'], ['name', 'ASC']]
-            });
+            })
+            : [];
+        return { pickBranch, products };
+    })();
+    // Handled below; this stops an early failure from being reported as unhandled while the welcome is sent
+    featuredPromise.catch(() => { });
 
-            if (products.length > 0) {
-                if (session.catalogId && tenant.displayMode !== 'carousel' && tenant.displayMode !== 'list') {
-                    const productItems = buildUniqueRetailerItems(products);
-                    if (productItems.length > 0) {
-                        const sections = [{ title: 'Our Featured Collection', product_items: productItems }];
-                        await sendMultiProductMessage(from, session.catalogId, `🛍️ ${tenant.name}`, 'Check out our featured products below:', sections, session.config);
-                        productsShown = true;
-                    }
-                } else {
-                    productsShown = await sendProductsAsCarousel(from, products, 'Check out our featured products below:', session);
+    // Send the welcome message first as a text message to guarantee it is received
+    await sendTextMessage(from, welcomeMsg, session.config);
+
+    try {
+        const { pickBranch, products } = await featuredPromise;
+        if (pickBranch) {
+            await sendBranchList(from, session, tenant);
+        } else if (products.length > 0) {
+            if (session.catalogId && tenant.displayMode !== 'carousel' && tenant.displayMode !== 'list') {
+                const productItems = buildUniqueRetailerItems(products);
+                if (productItems.length > 0) {
+                    const sections = [{ title: 'Our Featured Collection', product_items: productItems }];
+                    await sendMultiProductMessage(from, session.catalogId, `🛍️ ${tenant.name}`, 'Check out our featured products below:', sections, session.config);
                 }
+            } else {
+                await sendProductsAsCarousel(from, products, 'Check out our featured products below:', session);
             }
-        } catch (e) {
-            console.error('[HomeMenu] Error showing products:', e.response?.data || e.message);
         }
+    } catch (e) {
+        // The menu below still goes out, so the customer is never left without a way forward
+        console.error('[HomeMenu] Error showing products:', e.response?.data || e.message);
     }
 
     await sendListMessage(from, '🏠 Explore more options below:', 'Main Menu', [
@@ -2048,6 +2054,9 @@ const receiveWebhook = async (req, res) => {
 
     // Who to apologise to if something unexpected fails while handling this message
     let replyTarget = null;
+    // How long each message took to handle, so slow replies show up in the server log
+    const startedAt = Date.now();
+    let timingLabel = null;
 
     try {
         const entry = req.body.entry?.[0];
@@ -2149,12 +2158,14 @@ const receiveWebhook = async (req, res) => {
         const session = sessions[from];
 
         // ── Upsert Customer Record ────────────────────────────────────
+        // Customers.phone is unique in the database but not in the model, so name the conflict key: without it
+        // Sequelize upserts ON CONFLICT (id) and every returning customer's update fails on the phone constraint.
         Customer.upsert({
             phone: from,
             name: profileName || customer?.name || '',
             lastInteraction: new Date(),
-            branchId: session.branchId || null
-        }).catch(e => console.error('Customer upsert error:', e.message));
+            ...(session.branchId ? { branchId: session.branchId } : {})
+        }, { conflictFields: ['phone'] }).catch(e => console.error('Customer upsert error:', e.message));
 
         // ── Extract Text ──────────────────────────────────────────────
         let text = extractTextFromMessage(message);
@@ -2180,6 +2191,7 @@ const receiveWebhook = async (req, res) => {
         }
 
         console.log(`FROM: ${from} | STATE: ${session.state} | TEXT: ${text}`);
+        timingLabel = `${from} | ${message.type} | state ${session.state}`;
 
         // =============================================================
         // ROUTING TABLE
@@ -2284,6 +2296,17 @@ const receiveWebhook = async (req, res) => {
             return;
         }
 
+        // ── Global "Menu" shortcuts that should work from any state ───
+        // "Hi 👋", "hiii", "hi there" count too. Checked before the address step below, so a customer who is
+        // stuck waiting to share a location can always get back to the menu by saying hi.
+        const menuTriggers = tenant.whatsappSettings?.menuTriggers;
+        if (message.type === 'text'
+            ? isGreeting(message.text?.body, menuTriggers)
+            : isMenuTriggerId(text, menuTriggers)) {
+            logCustomerActivity(from, tenant.id, session.branchId, 'MENU_VIEWED');
+            return await handleHomeMenu(from, session, tenant, customer);
+        }
+
         // ── Catalog Order: Address Provided ───────────────────────────
         if (session.state === 'CATALOG_ORDER_ADDRESS') {
             await logCustomerActivity(from, tenant.id, session.branchId, 'ADDRESS_PROVIDED', { address: text });
@@ -2332,21 +2355,8 @@ const receiveWebhook = async (req, res) => {
             return;
         }
 
-        // ── Global "Menu" shortcuts that should work from any state ───
-        const defaultTriggers = ['hi', 'hello', 'start', 'menu', 'hey', 'hii', 'hai', 'helo', 'hola', 'yo'];
-        const customTriggersRaw = tenant.whatsappSettings?.menuTriggers || '';
-        const customTriggers = customTriggersRaw
-            ? customTriggersRaw.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
-            : [];
-        const menuTriggers = [...new Set([...defaultTriggers, ...customTriggers])];
-
-        // Strip punctuation and lowercase for flexible matching (e.g. "Hello!" or "Hi.")
+        // Strip punctuation and lowercase for flexible matching (e.g. "Catalog!")
         const normalizedText = text.replace(/[!.,?]/g, '').trim().toLowerCase();
-
-        if (menuTriggers.includes(normalizedText)) {
-            await logCustomerActivity(from, tenant.id, session.branchId, 'MENU_VIEWED');
-            return await handleHomeMenu(from, session, tenant, customer);
-        }
 
         if (text === 'web_catalog' || (normalizedText === 'catalog' && catalogAccess.isEnabled())) {
             return await sendCatalogLink(from, session, tenant);
@@ -2615,6 +2625,11 @@ const receiveWebhook = async (req, res) => {
             } catch (e) {
                 console.error('[Webhook] Could not send the error reply:', e.message);
             }
+        }
+    } finally {
+        if (timingLabel) {
+            const ms = Date.now() - startedAt;
+            (ms > 5000 ? console.warn : console.log)(`[Webhook] Handled ${timingLabel} in ${ms}ms`);
         }
     }
 };

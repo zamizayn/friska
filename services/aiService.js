@@ -1,6 +1,8 @@
 const { GoogleGenAI } = require('@google/genai');
 const { Category, Product } = require('../models');
 
+const AI_TIMEOUT_MS = 12000;
+
 const initializeAI = (apiKey) => {
     if (!apiKey) return null;
     return new GoogleGenAI({ apiKey });
@@ -15,17 +17,20 @@ const getStoreContext = async (branchId) => {
             order: [['name', 'ASC']]
         });
 
+        // One query for every category's products instead of one query per category
+        const products = categories.length
+            ? await Product.findAll({ where: { categoryId: categories.map(c => c.id) }, order: [['name', 'ASC']] })
+            : [];
+        const byCategory = new Map(categories.map(c => [c.id, []]));
+        for (const prod of products) byCategory.get(prod.categoryId)?.push(prod);
+
         for (const cat of categories) {
             contextStr += `### Category: ${cat.name}\n`;
-
-            const products = await Product.findAll({
-                where: { categoryId: cat.id }
-            });
-
-            if (products.length === 0) {
+            const catProducts = byCategory.get(cat.id);
+            if (catProducts.length === 0) {
                 contextStr += "- No active products in this category.\n";
             } else {
-                for (const prod of products) {
+                for (const prod of catProducts) {
                     contextStr += `- ${prod.name} (₹${prod.price}): ${prod.description || 'No description'}\n`;
                 }
             }
@@ -63,6 +68,10 @@ ${storeContext}`;
             config: {
                 systemInstruction: systemInstruction,
                 temperature: 0.3,
+                // Short support answers don't need the model's thinking step, which added seconds to every reply
+                thinkingConfig: { thinkingBudget: 0 },
+                // Give up rather than leave the customer waiting; the caller then sends the menu buttons
+                httpOptions: { timeout: AI_TIMEOUT_MS }
             }
         });
 

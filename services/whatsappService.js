@@ -1,5 +1,10 @@
 const axios = require('axios');
 
+// Every send to the Graph API gives up after this long. Without a limit a stalled connection held the
+// customer's reply (and every message after it in that handler) indefinitely.
+const SEND_TIMEOUT_MS = 15000;
+const graph = axios.create({ timeout: SEND_TIMEOUT_MS });
+
 const getUrl = (config) => {
     const version = config.version || process.env.GRAPH_API_VERSION || 'v21.0';
     const phoneId = config.phoneNumberId || process.env.PHONE_NUMBER_ID;
@@ -16,7 +21,7 @@ const getHeaders = (config) => {
 
 const sendTextMessage = async (to, message, config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'text',
@@ -30,7 +35,7 @@ const sendTextMessage = async (to, message, config = {}) => {
 
 const sendButtonMessage = async (to, bodyText, buttons, config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'interactive',
@@ -71,7 +76,7 @@ const fitListSections = (sections) => {
 
 const sendListMessage = async (to, bodyText, buttonText, sections, config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'interactive',
@@ -92,7 +97,7 @@ const sendListMessage = async (to, bodyText, buttonText, sections, config = {}) 
 
 const sendImageMessage = async (to, imageUrl, caption = '', config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'image',
@@ -106,7 +111,7 @@ const sendImageMessage = async (to, imageUrl, caption = '', config = {}) => {
 
 const sendVideoMessage = async (to, videoUrl, caption = '', config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'video',
@@ -120,7 +125,7 @@ const sendVideoMessage = async (to, videoUrl, caption = '', config = {}) => {
 
 const sendLocationRequest = async (to, bodyText, config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'interactive',
@@ -138,7 +143,7 @@ const sendLocationRequest = async (to, bodyText, config = {}) => {
 
 const sendProductCardMessage = async (to, product, config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'interactive',
@@ -165,7 +170,7 @@ const sendProductCardMessage = async (to, product, config = {}) => {
 
 const sendSingleProductMessage = async (to, catalogId, productRetailerId, bodyText = 'Here is the product you requested', footerText = 'Friska 🛍️', config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
             to,
@@ -188,7 +193,7 @@ const sendSingleProductMessage = async (to, catalogId, productRetailerId, bodyTe
 
 const sendMultiProductMessage = async (to, catalogId, headerText = 'Our Products', bodyText = 'Check out our latest collection', sections, config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
             to,
@@ -234,7 +239,7 @@ const sendMultiProductMessage = async (to, catalogId, headerText = 'Our Products
 
 const sendCarouselMessage = async (to, bodyText, cards, config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'interactive',
@@ -270,7 +275,7 @@ const sendCarouselMessage = async (to, bodyText, cards, config = {}) => {
 
 const sendDocumentMessage = async (to, mediaId, filename, config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'document',
@@ -287,7 +292,7 @@ const sendDocumentMessage = async (to, mediaId, filename, config = {}) => {
 
 const sendTypingIndicator = async (to, config = {}) => {
     try {
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
             to,
@@ -437,7 +442,7 @@ const sendTemplateMessage = async (to, templateName, bodyParams, config = {}, he
             parameters: bodyParams.map(p => ({ type: 'text', text: String(p) }))
         });
 
-        await axios.post(getUrl(config), {
+        await graph.post(getUrl(config), {
             messaging_product: 'whatsapp',
             to,
             type: 'template',

@@ -446,6 +446,25 @@ const saveCustomerAddress = async (from, text, formattedAddress, latitude, longi
 const FEATURED_COUNT = 5;
 const FEATURED_CANDIDATES = 30;
 
+// The featured products of one branch: in stock and, in catalog mode, approved in the Meta catalog
+const loadFeaturedProducts = async (branchId, session, tenant) => {
+    const useCatalog = session.catalogId && tenant.displayMode !== 'carousel' && tenant.displayMode !== 'list';
+    const candidates = await Product.findAll({
+        where: { branchId, stock: { [Op.or]: [{ [Op.gt]: 0 }, { [Op.eq]: null }] } },
+        // In catalog mode look further down the list, so unapproved items can be skipped and 5 still shown
+        limit: useCatalog ? FEATURED_CANDIDATES : FEATURED_COUNT,
+        order: [['priority', 'ASC'], ['name', 'ASC']]
+    });
+    if (!useCatalog) return candidates;
+
+    // Meta rejects the whole product list if any item is missing from the catalog or not approved
+    const sendableIds = await getSendableRetailerIds(candidates.map(p => p.retailerId),
+        { catalogId: session.catalogId, whatsappToken: session.config.whatsappToken });
+    return sendableIds
+        ? pickSendable(candidates, sendableIds, FEATURED_COUNT)
+        : candidates.filter(p => p.retailerId).slice(0, FEATURED_COUNT); // Meta couldn't be asked: try as before
+};
+
 const handleHomeMenu = async (from, session, tenant, customer) => {
     session.state = 'START';
     session.categoryId = null;
@@ -464,34 +483,26 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
 
     // Look up the featured products while the welcome message is on its way, instead of after it
     const featuredPromise = (async () => {
-        let queryBranchId = session.branchId;
-        let pickBranch = false;
-        if (!queryBranchId) {
-            const branches = await Branch.findAll({ where: { tenantId: tenant.id }, attributes: ['id'] });
-            // Prices and stock differ by branch, so with several branches ask which one before showing products
-            if (branches.length > 1) pickBranch = true;
-            else if (branches.length === 1) queryBranchId = branches[0].id;
+        const branches = await Branch.findAll({ where: { tenantId: tenant.id }, attributes: ['id'], order: [['id', 'ASC']] });
+        // Several branches and none chosen yet: prices and stock differ by branch, so ask which one first
+        if (!session.branchId && branches.length > 1) return { pickBranch: true, products: [] };
+
+        // The customer's branch first, then the others: if it has nothing to show, use the first branch that does
+        const order = [session.branchId || branches[0]?.id, ...branches.map(b => b.id)]
+            .filter((id, i, all) => id && all.indexOf(id) === i);
+        for (const branchId of order) {
+            const products = await loadFeaturedProducts(branchId, session, tenant);
+            if (products.length === 0) continue;
+            if (session.branchId && branchId !== session.branchId) {
+                console.log(`[HomeMenu] Branch ${session.branchId} has no featured products to show, switching ${from} to branch ${branchId}`);
+                Customer.update({ branchId }, { where: { phone: from } })
+                    .catch(e => console.error('Failed to update customer branch:', e.message));
+            }
+            session.branchId = branchId;
+            return { pickBranch: false, products };
         }
-        if (!queryBranchId) return { pickBranch, products: [] };
-
-        const useCatalog = session.catalogId && tenant.displayMode !== 'carousel' && tenant.displayMode !== 'list';
-        const candidates = await Product.findAll({
-            where: { branchId: queryBranchId, stock: { [Op.or]: [{ [Op.gt]: 0 }, { [Op.eq]: null }] } },
-            // In catalog mode look further down the list, so unapproved items can be skipped and 5 still shown
-            limit: useCatalog ? FEATURED_CANDIDATES : FEATURED_COUNT,
-            order: [['priority', 'ASC'], ['name', 'ASC']]
-        });
-        if (!useCatalog) return { pickBranch, products: candidates };
-
-        // Meta rejects the whole product list if any item is missing from the catalog or not approved
-        const sendableIds = await getSendableRetailerIds(candidates.map(p => p.retailerId),
-            { catalogId: session.catalogId, whatsappToken: session.config.whatsappToken });
-        const products = sendableIds
-            ? pickSendable(candidates, sendableIds, FEATURED_COUNT)
-            : candidates.slice(0, FEATURED_COUNT); // Meta couldn't be asked: try as before
-        return { pickBranch, products };
+        return { pickBranch: false, products: [] };
     })();
-    // Handled below; this stops an early failure from being reported as unhandled while the welcome is sent
     featuredPromise.catch(() => { });
 
     // Send the welcome message first as a text message to guarantee it is received
@@ -499,6 +510,9 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
 
     try {
         const { pickBranch, products } = await featuredPromise;
+        if (!pickBranch && products.length === 0) {
+            console.warn(`[HomeMenu] No featured products to show for branch ${session.branchId} (catalog ${session.catalogId || 'none'}, mode ${tenant.displayMode})`);
+        }
         if (pickBranch) {
             await sendBranchList(from, session, tenant);
         } else if (products.length > 0) {
@@ -507,6 +521,8 @@ const handleHomeMenu = async (from, session, tenant, customer) => {
                 if (productItems.length > 0) {
                     const sections = [{ title: 'Our Featured Collection', product_items: productItems }];
                     await sendMultiProductMessage(from, session.catalogId, `🛍️ ${tenant.name}`, 'Check out our featured products below:', sections, session.config);
+                } else {
+                    console.warn(`[HomeMenu] Featured products have no Meta retailer id, nothing sent: ${products.map(p => p.id).join(', ')}`);
                 }
             } else {
                 await sendProductsAsCarousel(from, products, 'Check out our featured products below:', session);

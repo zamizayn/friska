@@ -72,11 +72,6 @@ const carts = {};
 // Deduplicate incoming webhooks: track last processed message ID per phone
 const processedMessages = new Map(); // phone -> { msgId, ts }
 
-// Rate-limit outgoing messages per phone (max N per window)
-const rateLimiter = new Map(); // phone -> { count, windowStart }
-const RATE_LIMIT_MAX = 10;
-const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
-
 // Session TTL: expire idle sessions after 24 h to free memory
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -92,24 +87,6 @@ const verifyWebhook = (req, res) => {
         return res.status(200).send(challenge);
     }
     return res.sendStatus(403);
-};
-
-// =========================
-// Helper: Rate Limiter
-// =========================
-const isRateLimited = (phone) => {
-    const now = Date.now();
-    const entry = rateLimiter.get(phone);
-    if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
-        rateLimiter.set(phone, { count: 1, windowStart: now });
-        return false;
-    }
-    entry.count += 1;
-    if (entry.count > RATE_LIMIT_MAX) {
-        console.warn(`[RateLimit] Throttling messages to ${phone}`);
-        return true;
-    }
-    return false;
 };
 
 // =========================
@@ -2065,12 +2042,6 @@ const processIncomingMessage = async (value, message) => {
             return;
         }
 
-        // ── Rate Limiting ─────────────────────────────────────────────
-        if (isRateLimited(from)) {
-            console.log(`[RateLimit] Message from ${from} dropped`);
-            return;
-        }
-
         // ── Tenant Lookup ─────────────────────────────────────────────
         const tenant = await Tenant.findOne({ where: { phoneNumberId, isActive: true } });
         if (!tenant) {
@@ -2622,6 +2593,8 @@ const receiveWebhook = async (req, res) => {
 
     try {
         const { statuses, conversations } = parseWebhookBatch(req.body);
+        const messageCount = conversations.reduce((n, queue) => n + queue.length, 0);
+        console.log(`[Webhook] POST received: ${messageCount} message(s), ${statuses.length} status(es)`);
 
         for (const status of statuses) {
             console.log(`[Webhook Status] Status Update for message ${status.id} to ${status.recipient_id} | status: ${status.status}`);

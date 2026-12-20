@@ -180,7 +180,24 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 doc.fillColor(secondaryColor).fontSize(8).text(item.label, x, summaryY + 35, { width: boxW, align: 'center' });
             });
 
-            let tableTop = summaryY + boxH + 25;
+            // Amount received (paid orders), split by where the order came from
+            const sourceY = summaryY + boxH + 10;
+            const sourceBoxW = (495 - boxGap) / 2;
+            const sourceBoxH = 30;
+            [
+                { label: 'Online Orders Received', value: summary.onlineReceived ?? 0, color: '#1d4ed8', bg: '#eff6ff' },
+                { label: 'Manual Orders Received', value: summary.manualReceived ?? 0, color: '#c2410c', bg: '#fff7ed' }
+            ].forEach((item, i) => {
+                const x = startX + i * (sourceBoxW + boxGap);
+                const value = `Rs. ${item.value.toLocaleString('en-IN')}`;
+                doc.roundedRect(x, sourceY, sourceBoxW, sourceBoxH, 8).fill(item.bg);
+                pickFont(doc, 'regular', item.label);
+                doc.fillColor(secondaryColor).fontSize(9).text(item.label, x + 14, sourceY + 10, { width: sourceBoxW / 2 });
+                pickFont(doc, 'bold', value);
+                doc.fillColor(item.color).fontSize(11).text(value, x + sourceBoxW / 2, sourceY + 9, { width: sourceBoxW / 2 - 14, align: 'right' });
+            });
+
+            let tableTop = sourceY + sourceBoxH + 25;
 
             const tableHeader = ['#', 'Customer', 'Phone', 'Items', 'Delivery', 'Amount', 'Payment', 'Date & Time'];
             const colWidths = [30, 62, 58, 90, 38, 55, 50, 112];

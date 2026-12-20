@@ -63,6 +63,12 @@ module.exports = (sequelize, DataTypes) => {
       defaultValue: 0
     },
     deliveryDistanceKm: DataTypes.FLOAT,
+    // 'online' (WhatsApp or the web catalog) or 'manual' (made in the admin)
+    source: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'online'
+    },
     isNewCustomer: {
       type: DataTypes.BOOLEAN,
       defaultValue: false

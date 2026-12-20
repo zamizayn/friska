@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PackageOpen, Plus, User, MapPin, Trash2, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Minus, Tag, StickyNote } from 'lucide-react';
+import { PackageOpen, Plus, User, MapPin, Trash2, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Minus, Tag, StickyNote, Globe, ClipboardList } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import CustomerNoteModal from '../components/CustomerNoteModal';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
@@ -42,6 +42,31 @@ const parseCatalogDescription = (description) => {
     }
     return items;
 };
+
+// Online = placed on WhatsApp or the web catalog; Manual = made in the admin
+function OrderSourceTag({ source }) {
+    const manual = source === 'manual';
+    return (
+        <span style={{
+            display: 'inline-block', marginTop: '4px', padding: '2px 8px', borderRadius: '999px',
+            fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.3px',
+            background: manual ? '#fff7ed' : '#eff6ff', color: manual ? '#c2410c' : '#1d4ed8',
+            border: `1px solid ${manual ? '#fed7aa' : '#bfdbfe'}`
+        }}>
+            {manual ? 'Manual Order' : 'Online Order'}
+        </span>
+    );
+}
+
+// Delivery charge shown under an order's total in the order tables.
+function DeliveryFeeNote({ fee }) {
+    const amount = Number(fee) || 0;
+    return (
+        <div style={{ fontSize: '11px', fontWeight: 600, color: amount > 0 ? 'var(--text-muted)' : 'var(--success)' }}>
+            {amount > 0 ? `incl. ₹${amount} delivery` : 'Free delivery'}
+        </div>
+    );
+}
 
 export default function Orders() {
     const [orders, setOrders] = useState([]);
@@ -632,6 +657,27 @@ export default function Orders() {
                     </div>
                 </div>
 
+                {/* Collected Amount split by where the order came from */}
+                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
+                    <div style={{ width: '48px', height: '48px', background: '#eff6ff', color: '#1d4ed8', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <Globe size={24} />
+                    </div>
+                    <div>
+                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Online Orders Received</p>
+                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{(summary.collectedOnline || 0).toLocaleString()}</h2>
+                    </div>
+                </div>
+
+                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
+                    <div style={{ width: '48px', height: '48px', background: '#fff7ed', color: '#c2410c', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <ClipboardList size={24} />
+                    </div>
+                    <div>
+                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Manual Orders Received</p>
+                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{(summary.collectedManual || 0).toLocaleString()}</h2>
+                    </div>
+                </div>
+
                 <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
                     <div style={{ width: '48px', height: '48px', background: '#fee2e2', color: '#ef4444', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <CreditCard size={24} />
@@ -725,7 +771,10 @@ export default function Orders() {
                     <tbody>
                         {orders.map(order => (
                             <tr key={order.id}>
-                                <td style={{ fontWeight: 700 }}>#{order.id}</td>
+                                <td>
+                                    <div style={{ fontWeight: 700 }}>#{order.id}</div>
+                                    <OrderSourceTag source={order.source} />
+                                </td>
                                 <td>
                                     <div style={{ fontWeight: 700, fontSize: '15px' }}>
                                         {order.customer?.name || 'Guest Customer'}
@@ -772,7 +821,10 @@ export default function Orders() {
                                         order.items?.length || 0
                                     )} items
                                 </td>
-                                <td style={{ fontWeight: 700 }}>₹{order.total}</td>
+                                <td>
+                                    <div style={{ fontWeight: 700 }}>₹{order.total}</div>
+                                    <DeliveryFeeNote fee={order.deliveryFee} />
+                                </td>
                                 <td>
                                     <select
                                         className={`status-pill ${order.status === 'delivered' ? 'success' : order.status === 'pending' ? 'warning' : order.status === 'cancelled' ? 'danger' : 'info'}`}
@@ -1330,7 +1382,10 @@ export default function Orders() {
                                     <tr key={order.id}>
                                         <td style={{ fontWeight: 700 }}>#{order.id}</td>
                                         <td>{format(new Date(order.createdAt), 'dd MMM yyyy, hh:mm a')}</td>
-                                        <td style={{ fontWeight: 700 }}>₹{order.total}</td>
+                                        <td>
+                                            <div style={{ fontWeight: 700 }}>₹{order.total}</div>
+                                            <DeliveryFeeNote fee={order.deliveryFee} />
+                                        </td>
                                         <td>
                                             <span className={`status-pill ${order.status === 'delivered' ? 'success' : order.status === 'cancelled' ? 'danger' : 'warning'}`}>
                                                 {order.status}
@@ -1368,7 +1423,9 @@ export default function Orders() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
                             <div>
                                 <h3 style={{ marginBottom: '4px' }}>Order Details</h3>
-                                <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Order ID: #{viewingOrder.id}</p>
+                                <p style={{ fontSize: '13px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    Order ID: #{viewingOrder.id} <OrderSourceTag source={viewingOrder.source} />
+                                </p>
                             </div>
                             <button className="btn-outline" style={{ border: 'none', padding: '4px' }} onClick={() => setViewModalOpen(false)}>✕</button>
                         </div>

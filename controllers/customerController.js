@@ -21,10 +21,13 @@ const buildDateClause = (startDate, endDate) => {
     return clauses.length ? ` AND ${clauses.join(' AND ')}` : '';
 };
 
-const orderCountSubquery = (dateClause = '') => `(
-    SELECT COUNT(*) FROM "Orders"
+// Whole Indian calendar days since the customer's latest order that wasn't cancelled, across all
+// dates (0 = ordered today, 2 = ordered two days ago); NULL when they have never ordered
+const daysSinceLastOrderSubquery = `(
+    SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date - (MAX("Orders"."createdAt") AT TIME ZONE 'Asia/Kolkata')::date
+    FROM "Orders"
     WHERE "Orders"."customerPhone" = "Customer"."phone"
-      AND "Orders".status = 'delivered'${dateClause}
+      AND "Orders".status != 'cancelled'
 )`;
 
 const totalSpendSubquery = (dateClause = '') => `(
@@ -33,10 +36,15 @@ const totalSpendSubquery = (dateClause = '') => `(
       AND "Orders".status = 'delivered'${dateClause}
 )`;
 
+// Most customers one export returns
+const EXPORT_MAX_ROWS = 50000;
+
 const getAllCustomers = async (req, res) => {
     try {
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 10;
+        // An export takes every customer the filters match, not one page of them
+        const isExport = req.query.export === 'true';
+        const page = isExport ? 1 : (parseInt(req.query.page) || 1);
+        const limit = isExport ? EXPORT_MAX_ROWS : (parseInt(req.query.limit) || 10);
         const offset = (page - 1) * limit;
 
         const where = await req.getScope();
@@ -67,7 +75,7 @@ const getAllCustomers = async (req, res) => {
         } else if (orderFilter === 'withOrders') {
             where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0');
         } else if (dateClause) {
-            where[Op.and] = sequelize.literal(orderCountSubquery(dateClause) + ' > 0');
+            where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0');
         }
 
         let order;
@@ -87,9 +95,11 @@ const getAllCustomers = async (req, res) => {
             where,
             attributes: {
                 include: [
-                    // "Customers with Orders" shows the count it filtered on, so none appear with 0 orders
-                    [sequelize.literal((orderFilter === 'withOrders' ? nonCancelledOrderCountSubquery : orderCountSubquery)(dateClause)), 'orderCount'],
-                    [sequelize.literal(totalSpendSubquery(dateClause)), 'totalSpend']
+                    // Counted the same way "No Orders" and "Customers with Orders" filter, so a customer
+                    // shown with 0 orders is always one "No Orders" lists, and vice versa
+                    [sequelize.literal(nonCancelledOrderCountSubquery(dateClause)), 'orderCount'],
+                    [sequelize.literal(totalSpendSubquery(dateClause)), 'totalSpend'],
+                    [sequelize.literal(daysSinceLastOrderSubquery), 'daysSinceLastOrder']
                 ]
             },
             limit,

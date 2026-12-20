@@ -32,6 +32,9 @@ const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL}/api/app`
   : '/api/app';
 
+// "Chicken", " chicken " and "CHICKEN" are one category; '' for a product without one
+const categoryKey = (name) => (name || '').trim().toLowerCase();
+
 function App() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -66,7 +69,19 @@ function App() {
     return data.banners.filter(inBranch).map(b => ({ ...b, image: normalizeImage(b.image) }));
   }, [data, branchId]);
 
-  const categories = useMemo(() => (data?.categories || []).filter(inBranch), [data, branchId]);
+  // Categories are matched by name, not id: a product can be saved with another branch's category
+  // of the same name, and it must still show under that name here. A product whose category exists
+  // only in another branch adds that name, so every product can be reached from a chip.
+  const categories = useMemo(() => {
+    const byKey = new Map();
+    const add = (name) => {
+      const key = categoryKey(name);
+      if (key && !byKey.has(key)) byKey.set(key, { key, name: name.trim() });
+    };
+    (data?.categories || []).filter(inBranch).forEach(c => add(c.name));
+    (data?.products || []).filter(inBranch).forEach(p => add(p.category?.name));
+    return [...byKey.values()];
+  }, [data, branchId]);
 
   useEffect(() => {
     setBannerIndex(0);
@@ -139,7 +154,7 @@ function App() {
   const filteredProducts = useMemo(() => {
     if (!data) return [];
     return data.products.filter(inBranch).filter(p => {
-      const matchesCategory = selectedCategory ? p.categoryId === selectedCategory : true;
+      const matchesCategory = selectedCategory ? categoryKey(p.category?.name) === selectedCategory : true;
       const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     });
@@ -381,9 +396,9 @@ function App() {
         </div>
         {categories.map(cat => (
           <div
-            key={cat.id}
-            className={`category-chip ${selectedCategory === cat.id ? 'active' : ''}`}
-            onClick={() => setSelectedCategory(cat.id)}
+            key={cat.key}
+            className={`category-chip ${selectedCategory === cat.key ? 'active' : ''}`}
+            onClick={() => setSelectedCategory(cat.key)}
           >
             {cat.name}
           </div>

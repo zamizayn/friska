@@ -1781,7 +1781,8 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
                 subtotalBeforeTax,
                 deliveryFee,
                 deliveryDistanceKm,
-                isNewCustomer: !existingCustomer
+                isNewCustomer: !existingCustomer,
+                source: 'online'
             }, { transaction: t });
 
             if (appliedOfferCode) {

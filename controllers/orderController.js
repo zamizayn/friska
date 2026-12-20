@@ -93,6 +93,7 @@ const createOrder = async (req, res) => {
         const order = await Order.create({
             ...req.body,
             ...(req.user?.role === 'branch' ? { branchId: req.user.branchId } : {}),
+            source: 'manual',
             total: afterDiscount + deliveryFee,
             deliveryFee,
             deliveryDistanceKm: distanceKm == null ? null : Math.round(distanceKm * 100) / 100,
@@ -170,6 +171,9 @@ const getAllOrders = async (req, res) => {
             completed: await Order.count({ where: { ...where, status: 'delivered' } }),
             pending: await Order.count({ where: { ...where, status: { [Op.in]: ['pending', 'shipped'] } } }),
             collected: await Order.sum('total', { where: { ...where, paymentStatus: 'paid' } }) || 0,
+            // The same amount received, split by where the order came from
+            collectedOnline: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'online' } }) || 0,
+            collectedManual: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'manual' } }) || 0,
             pendingCollection: await Order.sum('total', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' }, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
             // Same as the "Offer Applied" figure in the PDF export: discounts on non-cancelled orders
             offerApplied: where.status === 'cancelled'
@@ -238,6 +242,9 @@ const exportOrdersPdf = async (req, res) => {
             totalSales: totalSalesNet + offerApplied,
             offerApplied,
             balanceInHand: await Order.sum('total', { where: { ...where, status: { [Op.ne]: 'cancelled' }, paymentStatus: 'paid' } }) || 0,
+            // Balance in hand split by where the order came from
+            onlineReceived: await Order.sum('total', { where: { ...where, status: { [Op.ne]: 'cancelled' }, paymentStatus: 'paid', source: 'online' } }) || 0,
+            manualReceived: await Order.sum('total', { where: { ...where, status: { [Op.ne]: 'cancelled' }, paymentStatus: 'paid', source: 'manual' } }) || 0,
             pendingPayment: await Order.sum('total', { where: { ...where, status: { [Op.ne]: 'cancelled' }, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
             deliveryFees: await Order.sum('deliveryFee', { where: { ...where, status: { [Op.ne]: 'cancelled' } } }) || 0
         };

@@ -1,9 +1,26 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Send, Users, CheckSquare, Square, MessageSquare, History, ShoppingBag, X, User, Search, Clock, StickyNote } from 'lucide-react';
+import { Send, Users, CheckSquare, Square, MessageSquare, History, ShoppingBag, X, User, Search, Clock, StickyNote, Download } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import CustomerNoteModal from '../components/CustomerNoteModal';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
+
+// Days since the customer's last order (0 = ordered today); null when they have never ordered
+function DaysWithoutOrder({ days }) {
+    if (days == null) {
+        return <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Never ordered</span>;
+    }
+    const n = Number(days);
+    if (n <= 0) {
+        return <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--success)' }}>Ordered today</span>;
+    }
+    return (
+        <div style={{ color: n >= 7 ? 'var(--danger)' : 'var(--text-main)' }}>
+            <span style={{ fontSize: '18px', fontWeight: 800 }}>{n}</span>
+            <span style={{ fontSize: '12px', fontWeight: 600, marginLeft: '4px' }}>day{n !== 1 ? 's' : ''}</span>
+        </div>
+    );
+}
 
 export default function Customers() {
     const [customers, setCustomers] = useState([]);
@@ -28,12 +45,61 @@ export default function Customers() {
     const [noteCustomer, setNoteCustomer] = useState(null);
     const navigate = useNavigate();
 
-    const fetchCustomers = async (page = 1) => {
+    // The filter, dates and search currently applied, shared by the list and the export
+    const filterParams = () => {
         const branchId = localStorage.getItem('selectedBranchId') || '';
-        const params = new URLSearchParams({ page: String(page), limit: '10', branchId, orderFilter });
+        const params = new URLSearchParams({ branchId, orderFilter });
         if (startDate) params.append('startDate', startDate);
         if (endDate) params.append('endDate', endDate);
         if (searchTerm.trim()) params.append('phone', searchTerm.trim());
+        return params;
+    };
+
+    const [exporting, setExporting] = useState(false);
+
+    // Downloads every customer matching the current filter as a CSV file
+    const exportCustomers = async () => {
+        setExporting(true);
+        try {
+            const params = filterParams();
+            params.append('export', 'true');
+            const res = await fetch(`${API_ENDPOINTS.CUSTOMERS}?${params}`, { headers: getHeaders() });
+            if (res.status === 401) return navigate('/login');
+            const result = await res.json();
+            if (!res.ok) throw new Error(result.error || 'Export failed');
+
+            const rows = (result.data || []).map(c => [
+                c.name || 'Anonymous User',
+                c.phone,
+                c.orderCount ?? 0,
+                Number(c.totalSpend || 0).toFixed(2),
+                c.daysSinceLastOrder == null ? 'Never ordered' : c.daysSinceLastOrder,
+                c.lastInteraction ? new Date(c.lastInteraction).toLocaleString() : '',
+                c.customerNote || ''
+            ]);
+            const header = ['Name', 'Phone', 'Orders', 'Total Spend (₹)', 'Days Without Order', 'Last Active', 'Note'];
+            const cell = v => `"${String(v).replace(/"/g, '""')}"`;
+            // The BOM makes Excel read the ₹ sign and other non-English text correctly
+            const csv = '\uFEFF' + [header, ...rows].map(r => r.map(cell).join(',')).join('\r\n');
+
+            const range = startDate || endDate ? `_${startDate || 'start'}_to_${endDate || 'today'}` : '';
+            const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `customers_${orderFilter}${range}.csv`;
+            link.click();
+            URL.revokeObjectURL(url);
+        } catch (e) {
+            alert(e.message);
+        } finally {
+            setExporting(false);
+        }
+    };
+
+    const fetchCustomers = async (page = 1) => {
+        const params = filterParams();
+        params.append('page', String(page));
+        params.append('limit', '10');
         const res = await fetch(`${API_ENDPOINTS.CUSTOMERS}?${params}`, {
             headers: getHeaders()
         });
@@ -196,6 +262,9 @@ export default function Customers() {
                         {selectedPhones.length === customers.length ? <CheckSquare size={18} /> : <Square size={18} />}
                         {selectedPhones.length === customers.length ? 'Deselect All' : 'Select All Page'}
                     </button>
+                    <button className="btn-outline" onClick={exportCustomers} disabled={exporting || pagination.total === 0} title="Download the customers matching the current filter as CSV">
+                        <Download size={18} /> {exporting ? 'Exporting…' : 'Export'}
+                    </button>
                     <button
                         className="btn-primary"
                         disabled={selectedPhones.length === 0}
@@ -258,6 +327,7 @@ export default function Customers() {
                             <th style={{ width: '40px' }}>#</th>
                             <th>Customer Info</th>
                             <th>Last Active</th>
+                            <th>Days Without Order</th>
                             <th style={{ textAlign: 'right' }}>Actions</th>
                         </tr>
                     </thead>
@@ -305,6 +375,9 @@ export default function Customers() {
                                         <Clock size={14} />
                                         {new Date(cust.lastInteraction).toLocaleString()}
                                     </div>
+                                </td>
+                                <td>
+                                    <DaysWithoutOrder days={cust.daysSinceLastOrder} />
                                 </td>
                                 <td>
                                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>

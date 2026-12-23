@@ -3,6 +3,7 @@ const { Customer, CustomerAddress, Order, CustomerLog, Category, Product, Branch
 const { getTenantConfig } = require('../utils/tenantHelpers');
 const { sendTextMessage } = require('../services/whatsappService');
 const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes');
+const { writeCustomersPdf } = require('../services/customerExportService');
 
 // Orders of any status except cancelled, optionally limited to a date range
 const nonCancelledOrderCountSubquery = (dateClause = '') => `(
@@ -39,77 +40,87 @@ const totalSpendSubquery = (dateClause = '') => `(
 // Most customers one export returns
 const EXPORT_MAX_ROWS = 50000;
 
+/** The customers matching the request's branch, search, filter and dates, with their totals and notes. */
+const findCustomers = async (req, { limit, offset }) => {
+    const where = await req.getScope();
+
+    if (req.query.search) {
+        where[Op.or] = [
+            { phone: { [Op.iLike]: `%${req.query.search}%` } },
+            { name: { [Op.iLike]: `%${req.query.search}%` } }
+        ];
+    }
+
+    if (req.query.phone) {
+        where[Op.or] = [
+            { phone: { [Op.iLike]: `%${req.query.phone}%` } }
+        ];
+    }
+
+    const orderFilter = req.query.orderFilter || 'all';
+
+    const startDate = isValidDate(req.query.startDate) ? req.query.startDate : null;
+    const endDate = isValidDate(req.query.endDate) ? req.query.endDate : null;
+    const dateClause = buildDateClause(startDate, endDate);
+
+    // "No Orders" and "Customers with Orders" are opposites: orders that weren't cancelled,
+    // within the dates if given
+    if (orderFilter === 'none') {
+        where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' = 0');
+    } else if (orderFilter === 'withOrders') {
+        where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0');
+    } else if (dateClause) {
+        where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0');
+    }
+
+    let order;
+    if (orderFilter === 'most') {
+        order = [[sequelize.literal('"orderCount"'), 'DESC']];
+    } else if (orderFilter === 'least') {
+        order = [[sequelize.literal('"orderCount"'), 'ASC']];
+    } else if (orderFilter === 'spend') {
+        order = [[sequelize.literal('"totalSpend"'), 'DESC']];
+    } else if (orderFilter === 'spendLeast') {
+        order = [[sequelize.literal('"totalSpend"'), 'ASC']];
+    } else if (orderFilter === 'serial') {
+        order = [['id', 'ASC']];
+    } else if (orderFilter === 'serialDesc') {
+        order = [['id', 'DESC']];
+    } else {
+        order = [['lastInteraction', 'DESC']];
+    }
+
+    const { count, rows } = await Customer.findAndCountAll({
+        where,
+        attributes: {
+            include: [
+                // Counted the same way "No Orders" and "Customers with Orders" filter, so a customer
+                // shown with 0 orders is always one "No Orders" lists, and vice versa
+                [sequelize.literal(nonCancelledOrderCountSubquery(dateClause)), 'orderCount'],
+                [sequelize.literal(totalSpendSubquery(dateClause)), 'totalSpend'],
+                [sequelize.literal(daysSinceLastOrderSubquery), 'daysSinceLastOrder']
+            ]
+        },
+        limit,
+        offset,
+        order
+    });
+
+    const data = await attachNotes(rows.map(r => r.get({ plain: true })), req.user, {
+        phoneOf: r => r.phone, branchIdOf: r => r.branchId
+    });
+
+    return { data, count };
+};
+
 const getAllCustomers = async (req, res) => {
     try {
         // An export takes every customer the filters match, not one page of them
         const isExport = req.query.export === 'true';
         const page = isExport ? 1 : (parseInt(req.query.page) || 1);
         const limit = isExport ? EXPORT_MAX_ROWS : (parseInt(req.query.limit) || 10);
-        const offset = (page - 1) * limit;
 
-        const where = await req.getScope();
-
-        if (req.query.search) {
-            where[Op.or] = [
-                { phone: { [Op.iLike]: `%${req.query.search}%` } },
-                { name: { [Op.iLike]: `%${req.query.search}%` } }
-            ];
-        }
-
-        if (req.query.phone) {
-            where[Op.or] = [
-                { phone: { [Op.iLike]: `%${req.query.phone}%` } }
-            ];
-        }
-
-        const orderFilter = req.query.orderFilter || 'all';
-
-        const startDate = isValidDate(req.query.startDate) ? req.query.startDate : null;
-        const endDate = isValidDate(req.query.endDate) ? req.query.endDate : null;
-        const dateClause = buildDateClause(startDate, endDate);
-
-        // "No Orders" and "Customers with Orders" are opposites: orders that weren't cancelled,
-        // within the dates if given
-        if (orderFilter === 'none') {
-            where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' = 0');
-        } else if (orderFilter === 'withOrders') {
-            where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0');
-        } else if (dateClause) {
-            where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0');
-        }
-
-        let order;
-        if (orderFilter === 'most') {
-            order = [[sequelize.literal('"orderCount"'), 'DESC']];
-        } else if (orderFilter === 'least') {
-            order = [[sequelize.literal('"orderCount"'), 'ASC']];
-        } else if (orderFilter === 'spend') {
-            order = [[sequelize.literal('"totalSpend"'), 'DESC']];
-        } else if (orderFilter === 'spendLeast') {
-            order = [[sequelize.literal('"totalSpend"'), 'ASC']];
-        } else {
-            order = [['lastInteraction', 'DESC']];
-        }
-
-        const { count, rows } = await Customer.findAndCountAll({
-            where,
-            attributes: {
-                include: [
-                    // Counted the same way "No Orders" and "Customers with Orders" filter, so a customer
-                    // shown with 0 orders is always one "No Orders" lists, and vice versa
-                    [sequelize.literal(nonCancelledOrderCountSubquery(dateClause)), 'orderCount'],
-                    [sequelize.literal(totalSpendSubquery(dateClause)), 'totalSpend'],
-                    [sequelize.literal(daysSinceLastOrderSubquery), 'daysSinceLastOrder']
-                ]
-            },
-            limit,
-            offset,
-            order
-        });
-
-        const data = await attachNotes(rows.map(r => r.get({ plain: true })), req.user, {
-            phoneOf: r => r.phone, branchIdOf: r => r.branchId
-        });
+        const { data, count } = await findCustomers(req, { limit, offset: (page - 1) * limit });
 
         res.json({
             data,
@@ -118,6 +129,32 @@ const getAllCustomers = async (req, res) => {
             totalPages: Math.ceil(count / limit)
         });
     } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+};
+
+/** The same customers as the CSV export, as a PDF. */
+const exportCustomersPdf = async (req, res) => {
+    try {
+        const { data, count } = await findCustomers(req, { limit: EXPORT_MAX_ROWS, offset: 0 });
+        const branchId = req.query.branchId || req.user.branchId;
+        const branch = branchId ? await Branch.findByPk(branchId, { attributes: ['name', 'tenantId'] }) : null;
+        // Never name a branch of another business
+        const canSeeBranch = branch && (req.user.role !== 'tenant' || branch.tenantId === req.user.tenantId);
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', 'attachment; filename=customers.pdf');
+        await writeCustomersPdf(res, {
+            customers: data,
+            total: count,
+            filters: { ...req.query, search: req.query.phone || req.query.search },
+            branchName: canSeeBranch ? branch.name : null
+        });
+    } catch (e) {
+        console.error('Customer PDF export failed:', e.message);
+        // Once pages have been sent the only way to signal failure is to cut the download off
+        if (res.headersSent) return res.destroy(e);
+        res.removeHeader('Content-Disposition');
         res.status(500).json({ error: e.message });
     }
 };
@@ -259,6 +296,7 @@ const broadcastMessage = async (req, res) => {
 
 module.exports = {
     getAllCustomers,
+    exportCustomersPdf,
     getCustomerOrders,
     getCustomerLogs,
     getCustomerAddresses,

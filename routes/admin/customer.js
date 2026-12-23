@@ -3,6 +3,7 @@ const router = express.Router();
 const customerController = require('../../controllers/customerController');
 
 router.get('/', customerController.getAllCustomers);
+router.get('/export/pdf', customerController.exportCustomersPdf);
 router.get('/:phone/orders', customerController.getCustomerOrders);
 router.get('/:phone/logs', customerController.getCustomerLogs);
 router.get('/:phone/addresses', customerController.getCustomerAddresses);

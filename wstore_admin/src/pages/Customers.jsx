@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Send, Users, CheckSquare, Square, MessageSquare, History, ShoppingBag, X, User, Search, Clock, StickyNote, Download } from 'lucide-react';
+import { Send, Users, CheckSquare, Square, MessageSquare, History, ShoppingBag, X, User, Search, Clock, StickyNote, Download, FileText } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import CustomerNoteModal from '../components/CustomerNoteModal';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
@@ -55,11 +55,22 @@ export default function Customers() {
         return params;
     };
 
-    const [exporting, setExporting] = useState(false);
+    // 'csv' or 'pdf' while that export is being made
+    const [exporting, setExporting] = useState(null);
+
+    const downloadExport = (blob, extension) => {
+        const range = startDate || endDate ? `_${startDate || 'start'}_to_${endDate || 'today'}` : '';
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `customers_${orderFilter}${range}.${extension}`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
 
     // Downloads every customer matching the current filter as a CSV file
-    const exportCustomers = async () => {
-        setExporting(true);
+    const exportCsv = async () => {
+        setExporting('csv');
         try {
             const params = filterParams();
             params.append('export', 'true');
@@ -82,17 +93,29 @@ export default function Customers() {
             // The BOM makes Excel read the ₹ sign and other non-English text correctly
             const csv = '\uFEFF' + [header, ...rows].map(r => r.map(cell).join(',')).join('\r\n');
 
-            const range = startDate || endDate ? `_${startDate || 'start'}_to_${endDate || 'today'}` : '';
-            const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = `customers_${orderFilter}${range}.csv`;
-            link.click();
-            URL.revokeObjectURL(url);
+            downloadExport(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'csv');
         } catch (e) {
             alert(e.message);
         } finally {
-            setExporting(false);
+            setExporting(null);
+        }
+    };
+
+    // The same customers as a PDF, with their serial numbers; the server makes the file
+    const exportPdf = async () => {
+        setExporting('pdf');
+        try {
+            const res = await fetch(`${API_ENDPOINTS.CUSTOMERS}/export/pdf?${filterParams()}`, { headers: getHeaders() });
+            if (res.status === 401) return navigate('/login');
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                throw new Error(body.error || 'Export failed');
+            }
+            downloadExport(await res.blob(), 'pdf');
+        } catch (e) {
+            alert(e.message);
+        } finally {
+            setExporting(null);
         }
     };
 
@@ -256,14 +279,19 @@ export default function Customers() {
                         <option value="least">Least Orders First</option>
                         <option value="spend">Highest Spend</option>
                         <option value="spendLeast">Lowest Spend</option>
+                        <option value="serial">Serial No. (Low to High)</option>
+                        <option value="serialDesc">Serial No. (High to Low)</option>
                         <option value="none">No Orders</option>
                     </select>
                     <button className="btn-outline" onClick={toggleAll}>
                         {selectedPhones.length === customers.length ? <CheckSquare size={18} /> : <Square size={18} />}
                         {selectedPhones.length === customers.length ? 'Deselect All' : 'Select All Page'}
                     </button>
-                    <button className="btn-outline" onClick={exportCustomers} disabled={exporting || pagination.total === 0} title="Download the customers matching the current filter as CSV">
-                        <Download size={18} /> {exporting ? 'Exporting…' : 'Export'}
+                    <button className="btn-outline" onClick={exportCsv} disabled={!!exporting || pagination.total === 0} title="Download the customers matching the current filter as CSV">
+                        <Download size={18} /> {exporting === 'csv' ? 'Exporting…' : 'Export CSV'}
+                    </button>
+                    <button className="btn-outline" onClick={exportPdf} disabled={!!exporting || pagination.total === 0} title="Download the customers matching the current filter as PDF">
+                        <FileText size={18} /> {exporting === 'pdf' ? 'Exporting…' : 'Export PDF'}
                     </button>
                     <button
                         className="btn-primary"
@@ -324,7 +352,8 @@ export default function Customers() {
                 <table className="modern-table">
                     <thead>
                         <tr>
-                            <th style={{ width: '40px' }}>#</th>
+                            <th style={{ width: '40px' }}></th>
+                            <th>Serial No.</th>
                             <th>Customer Info</th>
                             <th>Last Active</th>
                             <th>Days Without Order</th>
@@ -337,6 +366,8 @@ export default function Customers() {
                                 <td>
                                     {selectedPhones.includes(cust.phone) ? <CheckSquare size={20} className="text-accent" /> : <Square size={20} style={{ color: 'var(--border-hover)' }} />}
                                 </td>
+                                {/* The customer's own record id, so it stays the same under any sort, filter or page */}
+                                <td style={{ fontWeight: 700 }}>{cust.id}</td>
                                 <td>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                         <div style={{ width: '40px', height: '40px', background: 'var(--bg-app)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', fontWeight: 800 }}>

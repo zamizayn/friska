@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { TrendingUp, ShoppingBag, Scale, IndianRupee, Search, Calendar, Filter, ArrowUpDown, FileText } from 'lucide-react';
+import { TrendingUp, ShoppingBag, Scale, IndianRupee, Calendar, FileText, RotateCcw } from 'lucide-react';
+import DatePicker from 'react-datepicker';
+import 'react-datepicker/dist/react-datepicker.css';
+import { format } from 'date-fns';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import { formatGrams } from '../weightSale';
@@ -26,7 +29,9 @@ export default function ProductSales() {
     const [selectedProductId, setSelectedProductId] = useState('all');
     const [saleType, setSaleType] = useState('all');
     const [selectedTenantId, setSelectedTenantId] = useState('');
-    const [selectedBranchId, setSelectedBranchId] = useState(() => role === 'superadmin' ? '' : localStorage.getItem('selectedBranchId') || '');
+    // The branch picked at the top of the admin
+    const openingBranchId = role === 'superadmin' ? '' : localStorage.getItem('selectedBranchId') || '';
+    const [selectedBranchId, setSelectedBranchId] = useState(openingBranchId);
     const today = new Date().toLocaleDateString('en-CA');
     const [startDate, setStartDate] = useState(today);
     const [endDate, setEndDate] = useState(today);
@@ -130,9 +135,24 @@ export default function ProductSales() {
     }, [role]);
 
     useEffect(() => {
+        setCurrentPage(1);
         fetchSalesData();
         fetchProductsForFilter();
     }, [startDate, endDate, selectedTenantId, selectedBranchId]);
+
+    const selectTenant = (tenantId) => {
+        setSelectedTenantId(tenantId);
+        setSelectedBranchId('');
+        fetchBranchesList(tenantId);
+    };
+
+    const filtersChanged = selectedTenantId !== '' || selectedBranchId !== openingBranchId || startDate !== today || endDate !== today;
+    const resetFilters = () => {
+        if (selectedTenantId) selectTenant('');
+        setSelectedBranchId(openingBranchId);
+        setStartDate(today);
+        setEndDate(today);
+    };
 
     const showPacks = saleType !== 'weight';
     const showWeight = saleType !== 'packed';
@@ -169,57 +189,67 @@ export default function ProductSales() {
 
     return (
         <div className="dashboard-content">
-            <header className="page-header" style={{ marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
+            <header className="top-header">
                 <div>
-                    <h1 style={{ fontSize: '24px', fontWeight: 800 }}>Product Sales Analytics</h1>
-                    <p style={{ color: 'var(--text-muted)' }}>Track performance and revenue per product</p>
+                    <h1>Product Sales Analytics</h1>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginTop: '4px' }}>Track performance and revenue per product</p>
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+                <button className="btn-outline" onClick={exportPdf} disabled={exporting}>
+                    <FileText size={18} /> {exporting ? 'Exporting...' : 'Export PDF'}
+                </button>
+            </header>
+            {exportError && (
+                <p role="alert" style={{ fontSize: '13px', color: '#b91c1c', marginBottom: '16px' }}>{exportError}</p>
+            )}
+
+            {/* Same filter bar as the Orders page. Results update as soon as a filter changes. */}
+            <div className="white-card" style={{ marginBottom: '32px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '20px', alignItems: 'flex-end' }}>
                     {role === 'superadmin' && (
-                        <div className="input-group-row">
-                            <select 
-                                value={selectedTenantId} 
-                                onChange={e => {
-                                    setSelectedTenantId(e.target.value);
-                                    setSelectedBranchId('');
-                                    fetchBranchesList(e.target.value);
-                                }}
-                                style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '13px', fontWeight: 600, minWidth: '140px' }}
-                            >
+                        <div className="input-group" style={{ marginBottom: 0 }}>
+                            <label htmlFor="sales-tenant">Tenant</label>
+                            <select id="sales-tenant" value={selectedTenantId} onChange={e => selectTenant(e.target.value)}>
                                 <option value="">All Tenants</option>
                                 {tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                             </select>
                         </div>
                     )}
                     {(role === 'superadmin' || role === 'tenant') && (
-                        <div className="input-group-row">
-                            <select 
-                                value={selectedBranchId} 
-                                onChange={e => setSelectedBranchId(e.target.value)}
-                                style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '13px', fontWeight: 600, minWidth: '140px' }}
-                            >
+                        <div className="input-group" style={{ marginBottom: 0 }}>
+                            <label htmlFor="sales-branch">Branch</label>
+                            <select id="sales-branch" value={selectedBranchId} onChange={e => setSelectedBranchId(e.target.value)}>
                                 <option value="">All Branches</option>
                                 {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                             </select>
                         </div>
                     )}
-                    <div className="input-group-row">
-                        <Calendar size={16} />
-                        <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
+                    {[
+                        { id: 'sales-from', label: 'From Date', value: startDate, onPick: setStartDate, placeholder: 'Start Date' },
+                        { id: 'sales-to', label: 'To Date', value: endDate, onPick: setEndDate, placeholder: 'End Date' }
+                    ].map(({ id, label, value, onPick, placeholder }) => (
+                        <div key={id} className="input-group" style={{ marginBottom: 0 }}>
+                            <label htmlFor={id}>{label}</label>
+                            <div className="input-with-icon">
+                                <Calendar size={16} className="field-icon" />
+                                <DatePicker
+                                    id={id}
+                                    selected={value ? new Date(value) : null}
+                                    onChange={date => onPick(date ? format(date, 'yyyy-MM-dd') : '')}
+                                    placeholderText={placeholder}
+                                    className="custom-datepicker"
+                                    dateFormat="yyyy-MM-dd"
+                                    isClearable
+                                />
+                            </div>
+                        </div>
+                    ))}
+                    <div>
+                        <button className="btn-outline" style={{ width: '100%', height: '45px', justifyContent: 'center', color: 'var(--danger)', borderColor: 'var(--danger)', opacity: filtersChanged ? 1 : 0.5 }} onClick={resetFilters} disabled={!filtersChanged}>
+                            <RotateCcw size={16} /> Reset
+                        </button>
                     </div>
-                    <div className="input-group-row">
-                        <Calendar size={16} />
-                        <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} />
-                    </div>
-                    <button className="btn-primary" onClick={fetchSalesData}>Apply</button>
-                    <button className="btn-outline" onClick={exportPdf} disabled={exporting}>
-                        <FileText size={18} /> {exporting ? 'Exporting...' : 'Export PDF'}
-                    </button>
                 </div>
-            </header>
-            {exportError && (
-                <p role="alert" style={{ fontSize: '13px', color: '#b91c1c', marginBottom: '16px' }}>{exportError}</p>
-            )}
+            </div>
 
             <div className="stats-overview-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px', marginBottom: '32px' }}>
                 <div className="white-card stat-mini">
@@ -259,7 +289,9 @@ export default function ProductSales() {
             <h3 style={{ fontSize: '18px' }}>Orders</h3>
             <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '2px 0 16px' }}>Every order for the dates and branch above, as on the Orders page</p>
             {summaryError && (
-                <p role="alert" style={{ fontSize: '13px', color: '#b91c1c', marginBottom: '16px' }}>Could not load the order totals. Press Apply to try again.</p>
+                <p role="alert" style={{ fontSize: '13px', color: '#b91c1c', marginBottom: '16px' }}>
+                    Could not load the order totals. <button onClick={fetchSalesData} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>Try again</button>
+                </p>
             )}
             <OrderSummaryCards summary={orderSummary} />
 
@@ -421,14 +453,6 @@ export default function ProductSales() {
 
             <style dangerouslySetInnerHTML={{
                 __html: `
-                .page-header { display: flex; justify-content: space-between; align-items: flex-end; }
-                .input-group-row { 
-                    display: flex; align-items: center; gap: 8px; 
-                    background: white; border: 1px solid var(--border-color); 
-                    padding: 10px 14px; borderRadius: 12px; 
-                }
-                .input-group-row input { border: none; outline: none; font-size: 13px; color: var(--text-main); font-weight: 500; }
-                
                 .stat-mini { display: flex; align-items: center; gap: 20px; padding: 24px; border-radius: 20px; transition: transform 0.2s; }
                 .stat-mini:hover { transform: translateY(-2px); }
                 .stat-icon-box { width: 52px; height: 52px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
@@ -438,7 +462,7 @@ export default function ProductSales() {
                 .select-box-mini { 
                     display: flex; align-items: center; gap: 8px; 
                     background: var(--bg-app); border: 1px solid var(--border-color); 
-                    padding: 8px 14px; borderRadius: 10px; min-width: 200px;
+                    padding: 8px 14px; border-radius: 10px; min-width: 200px;
                 }
                 .select-box-mini select { border: none; background: transparent; outline: none; font-size: 13px; flex: 1; color: var(--text-main); font-weight: 600; cursor: pointer; }
                 

@@ -56,7 +56,7 @@ const parseLooseStockKg = (raw) => {
     const text = String(raw ?? '').trim();
     if (text === '' || text === 'null') return { value: null };
     const grams = kgToGrams(text);
-    return grams === null ? { error: 'Loose stock must be in kg, with up to 3 decimals' } : { value: grams };
+    return grams === null ? { error: 'Offline stock must be in kg, with up to 3 decimals' } : { value: grams };
 };
 
 class WeightSaleError extends Error {
@@ -116,7 +116,7 @@ const priceWeighedItems = (items, products, branchId) => {
     for (const [id, grams] of looseUsed) {
         const product = byId.get(id);
         if (grams > product.looseStockGrams) {
-            throw new WeightSaleError(`Only ${formatGrams(Math.max(0, product.looseStockGrams))} of loose ${product.name} is available`, 409);
+            throw new WeightSaleError(`Only ${formatGrams(Math.max(0, product.looseStockGrams))} of offline stock is left for ${product.name}`, 409);
         }
     }
     return { items: priced, looseUsed };

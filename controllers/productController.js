@@ -235,7 +235,7 @@ const adjustLooseStock = async (req, res) => {
             if (!item) return { status: 404, error: 'Product not found' };
             const current = item.looseStockGrams ?? 0;
             const next = action === 'add' ? current + grams : current - grams;
-            if (next < 0) return { status: 409, error: `Only ${formatGrams(current)} of loose stock is left` };
+            if (next < 0) return { status: 409, error: `Only ${formatGrams(current)} of offline stock is left` };
             await item.update({ looseStockGrams: next }, { transaction });
             return { item };
         });

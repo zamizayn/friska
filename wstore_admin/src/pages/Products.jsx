@@ -493,7 +493,7 @@ export default function Products() {
                                     <span style={{ fontSize: '13px', fontWeight: 500 }}>{prod.category?.name || 'Uncategorized'}</span>
                                 </td>
                                 <td>
-                                    {prod.isOffline ? <span style={{ fontSize: '13px', fontWeight: 600, color: prod.looseStockGrams === 0 ? 'var(--danger)' : 'var(--text-muted)' }}>{prod.looseStockGrams == null ? 'Not tracked' : `${formatGrams(prod.looseStockGrams)} loose`}</span> : <div className={`status-pill ${prod.stock === 0 ? 'danger' : prod.stock <= 10 ? 'warning' : 'success'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    {prod.isOffline ? <span style={{ fontSize: '13px', fontWeight: 600, color: prod.looseStockGrams === 0 ? 'var(--danger)' : 'var(--text-muted)' }}>{prod.looseStockGrams == null ? 'Not tracked' : formatGrams(prod.looseStockGrams)}</span> : <div className={`status-pill ${prod.stock === 0 ? 'danger' : prod.stock <= 10 ? 'warning' : 'success'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                                         <span style={{ fontWeight: 700 }}>{prod.stock}</span> units
                                     </div>}
                                 </td>
@@ -502,7 +502,7 @@ export default function Products() {
                                 </td>
                                 <td>
                                     <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--accent)' }}>{prod.isOffline ? `₹${prod.pricePerKg}/kg` : `₹${prod.price}`}</div>
-                                    {!prod.isOffline && prod.pricePerKg != null && <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>₹{prod.pricePerKg}/kg loose</div>}
+                                    {!prod.isOffline && prod.pricePerKg != null && <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>₹{prod.pricePerKg}/kg offline</div>}
                                 </td>
                                 <td>
                                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
@@ -609,9 +609,9 @@ export default function Products() {
                                         <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>For weighing in manual orders. Online customers don't see it.</p>
                                     </div>
                                     <div className="input-group">
-                                        <label>Loose stock (kg, optional)</label>
-                                        <input type="number" min="0" step="0.001" placeholder="Not tracked" value={formData.looseStockKg} onChange={e => setFormData({ ...formData, looseStockKg: e.target.value })} onWheel={e => e.target.blur()} />
-                                        <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>{formData.soldIn === 'both' ? 'Separate from the stock level above, which is for packs.' : 'Goes down with every weighed sale.'}</p>
+                                        <label>Offline stock (kg, optional)</label>
+                                        <input type="number" min="0" step="0.001" placeholder="Offline stock in kg" value={formData.looseStockKg} onChange={e => setFormData({ ...formData, looseStockKg: e.target.value })} onWheel={e => e.target.blur()} />
+                                        <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>{formData.soldIn === 'both' ? 'Separate from the stock level above, which is for packs. Leave it blank to not track it.' : 'Goes down with every weighed sale. Leave it blank to not track it.'}</p>
                                     </div>
                                     </>
                                 )}

@@ -55,7 +55,7 @@ test('a mixed order is priced by the server and takes loose stock only for weigh
 
 test('several weighings of a product are checked together against its loose stock', () => {
     assert.throws(() => priceWeighedItems([weigh(biriyani, 5), weigh(biriyani, 4)], [biriyani], 2),
-        { status: 409, message: 'Only 8.000 kg of loose Biriyani Cut is available' });
+        { status: 409, message: 'Only 8.000 kg of offline stock is left for Biriyani Cut' });
     assert.equal(priceWeighedItems([weigh(biriyani, 8)], [biriyani], 2).looseUsed.get(18), 8000);
 });
 

@@ -57,9 +57,9 @@ export default function Inventory() {
                     body: JSON.stringify({ action: adjustmentType, kg: adjustmentAmount })
                 });
                 const body = await res.json().catch(() => ({}));
-                if (!res.ok) return alert(body.error || 'Could not update the loose stock');
+                if (!res.ok) return alert(body.error || 'Could not update the offline stock');
             } catch {
-                return alert('Could not update the loose stock. Check your connection and try again.');
+                return alert('Could not update the offline stock. Check your connection and try again.');
             }
             setModalOpen(false);
             fetchInventory(pagination.page);
@@ -182,7 +182,7 @@ export default function Inventory() {
                                     </span>}
                                     {prod.isOffline && prod.looseStockGrams == null && <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Not tracked</span>}
                                     {prod.looseStockGrams != null && (
-                                        <div style={{ fontSize: '12px', fontWeight: 600, color: prod.looseStockGrams === 0 ? '#ef4444' : 'var(--text-muted)' }}>{formatGrams(prod.looseStockGrams)} loose</div>
+                                        <div style={{ fontSize: '12px', fontWeight: 600, color: prod.looseStockGrams === 0 ? '#ef4444' : 'var(--text-muted)' }}>{formatGrams(prod.looseStockGrams)} offline</div>
                                     )}
                                 </td>
                                 <td style={{ textAlign: 'right' }}>
@@ -229,14 +229,14 @@ export default function Inventory() {
                             </div>
                             <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
                                 {stockKind === 'loose'
-                                    ? 'Loose stock is for weighed sales in manual orders. It never affects online orders.'
+                                    ? 'Offline stock is for weighed sales in manual orders. It never affects online orders.'
                                     : 'Stock updates are synced with your Meta Catalog automatically. This may take a few minutes.'}
                             </p>
                         </div>
 
                         {!selectedProduct.isOffline && (selectedProduct.pricePerKg != null || selectedProduct.looseStockGrams != null) && (
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
-                                {[['packs', 'Packs'], ['loose', 'Loose (kg)']].map(([kind, label]) => (
+                                {[['packs', 'Packs'], ['loose', 'Offline (kg)']].map(([kind, label]) => (
                                     <button key={kind} type="button" onClick={() => { setStockKind(kind); setAdjustmentAmount(''); }}
                                         style={{
                                             flex: 1, padding: '10px', borderRadius: '10px', fontWeight: 700, cursor: 'pointer',

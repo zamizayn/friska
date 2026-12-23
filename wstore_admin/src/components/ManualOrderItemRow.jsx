@@ -83,7 +83,7 @@ export default function ManualOrderItemRow({ item, product, otherGrams, canBePie
                     )}
                     {problem ? <span style={{ fontSize: '12px', color: 'var(--danger)' }}>{problem}</span>
                         : weighed && !weight ? <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Type the scale reading</span>
-                        : !weighed && looseLeft <= 0 ? <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No loose stock left</span>
+                        : !weighed && looseLeft <= 0 ? <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No offline stock left</span>
                         : null}
                 </div>
             )}

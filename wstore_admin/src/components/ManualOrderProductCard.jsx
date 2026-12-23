@@ -63,7 +63,7 @@ export default function ManualOrderProductCard({ product, pack, weighings, onAdd
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 800 }}>{weightOnly ? `₹${product.pricePerKg}/kg` : `₹${product.price}`}</span>
                     {!weightOnly && product.mrp > product.price && <span style={{ fontSize: '12px', color: 'var(--text-muted)', textDecoration: 'line-through' }}>₹{product.mrp}</span>}
-                    {byWeight && !weightOnly && <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>₹{product.pricePerKg}/kg loose</span>}
+                    {byWeight && !weightOnly && <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>₹{product.pricePerKg}/kg offline</span>}
                 </div>
                 <div style={{ marginTop: 'auto', paddingTop: '4px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {byWeight && !weightOnly && (
@@ -105,7 +105,7 @@ export default function ManualOrderProductCard({ product, pack, weighings, onAdd
                                 <button type="button" className="btn-outline" style={{ padding: '8px' }} aria-label="Add this weight" disabled={!grams || tooMuch} onClick={addWeight}><Plus size={14} /></button>
                             </div>
                             <div style={{ fontSize: '11px', minHeight: '16px', color: tooMuch || (weight && grams === null) ? 'var(--danger)' : 'var(--text-muted)' }}>
-                                {looseSoldOut ? 'No loose stock left'
+                                {looseSoldOut ? 'No offline stock left'
                                     : weight && grams === null ? 'Enter kg, like 1.340'
                                     : tooMuch ? `Only ${formatGrams(looseLeft)} left`
                                     : grams ? `= ₹${weighedAmount(grams, product.pricePerKg)}`

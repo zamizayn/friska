@@ -49,6 +49,8 @@ export default function Customers() {
     const filterParams = () => {
         const branchId = localStorage.getItem('selectedBranchId') || '';
         const params = new URLSearchParams({ branchId, orderFilter });
+        // Under "All Branches", also list customers who haven't chosen a branch
+        if (!branchId) params.append('includeNoBranch', 'true');
         if (startDate) params.append('startDate', startDate);
         if (endDate) params.append('endDate', endDate);
         if (searchTerm.trim()) params.append('phone', searchTerm.trim());

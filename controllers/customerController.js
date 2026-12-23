@@ -3,6 +3,7 @@ const { Customer, CustomerAddress, Order, CustomerLog, Category, Product, Branch
 const { getTenantConfig } = require('../utils/tenantHelpers');
 const { sendTextMessage } = require('../services/whatsappService');
 const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes');
+const { customerScope } = require('../services/customerScope');
 const { writeCustomersPdf } = require('../services/customerExportService');
 
 // Orders of any status except cancelled, optionally limited to a date range
@@ -42,19 +43,19 @@ const EXPORT_MAX_ROWS = 50000;
 
 /** The customers matching the request's branch, search, filter and dates, with their totals and notes. */
 const findCustomers = async (req, { limit, offset }) => {
-    const where = await req.getScope();
-
-    if (req.query.search) {
-        where[Op.or] = [
-            { phone: { [Op.iLike]: `%${req.query.search}%` } },
-            { name: { [Op.iLike]: `%${req.query.search}%` } }
-        ];
-    }
+    // Only the Customers page asks for customers with no branch. Others, such as the offer broadcast, must
+    // not reach more people because of it
+    const conditions = [await customerScope(req, { includeNoBranch: req.query.includeNoBranch === 'true' })];
 
     if (req.query.phone) {
-        where[Op.or] = [
-            { phone: { [Op.iLike]: `%${req.query.phone}%` } }
-        ];
+        conditions.push({ phone: { [Op.iLike]: `%${req.query.phone}%` } });
+    } else if (req.query.search) {
+        conditions.push({
+            [Op.or]: [
+                { phone: { [Op.iLike]: `%${req.query.search}%` } },
+                { name: { [Op.iLike]: `%${req.query.search}%` } }
+            ]
+        });
     }
 
     const orderFilter = req.query.orderFilter || 'all';
@@ -66,11 +67,9 @@ const findCustomers = async (req, { limit, offset }) => {
     // "No Orders" and "Customers with Orders" are opposites: orders that weren't cancelled,
     // within the dates if given
     if (orderFilter === 'none') {
-        where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' = 0');
-    } else if (orderFilter === 'withOrders') {
-        where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0');
-    } else if (dateClause) {
-        where[Op.and] = sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0');
+        conditions.push(sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' = 0'));
+    } else if (orderFilter === 'withOrders' || dateClause) {
+        conditions.push(sequelize.literal(nonCancelledOrderCountSubquery(dateClause) + ' > 0'));
     }
 
     let order;
@@ -91,7 +90,7 @@ const findCustomers = async (req, { limit, offset }) => {
     }
 
     const { count, rows } = await Customer.findAndCountAll({
-        where,
+        where: { [Op.and]: conditions },
         attributes: {
             include: [
                 // Counted the same way "No Orders" and "Customers with Orders" filter, so a customer
@@ -165,7 +164,9 @@ const updateCustomerNote = async (req, res) => {
         const { note } = req.body || {};
         if (note != null && typeof note !== 'string') return res.status(400).json({ error: 'note must be text' });
 
-        const customer = await Customer.findOne({ where: await req.getScope({ phone: req.params.phone }) });
+        const customer = await Customer.findOne({
+            where: { [Op.and]: [{ phone: req.params.phone }, await customerScope(req, { includeNoBranch: true })] }
+        });
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
         let branchTenantId = null;
@@ -213,8 +214,14 @@ const getCustomerLogs = async (req, res) => {
         const limit = parseInt(req.query.limit) || 10;
         const offset = (page - 1) * limit;
 
+        let where = await req.getScope({ customerPhone: req.params.phone });
+        // Activity from before the customer chose a branch
+        if (req.user.role === 'tenant' && !req.query.branchId) {
+            where = { [Op.or]: [where, { customerPhone: req.params.phone, branchId: null, tenantId: req.user.tenantId }] };
+        }
+
         const { count, rows } = await CustomerLog.findAndCountAll({
-            where: await req.getScope({ customerPhone: req.params.phone }),
+            where,
             order: [['createdAt', 'DESC']],
             limit,
             offset

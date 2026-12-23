@@ -20,11 +20,11 @@ const summarizePayments = (rows) => {
 };
 
 /**
- * Payment split of the orders matching `where`, without cancelled ones. The Orders page and its PDF
- * both use this, so their figures match for the same filters.
+ * Payment split of the orders matching `where`. Cancelled orders only count when `where` filters by
+ * status. The Orders page and its PDF both use this, so their figures match for the same filters.
  */
 const getPaymentSummary = async (Order, where) => summarizePayments(await Order.findAll({
-    where: { [Op.and]: [where, { status: { [Op.ne]: 'cancelled' } }] },
+    where: { ...where, status: where.status || { [Op.ne]: 'cancelled' } },
     attributes: ['paymentMethod', 'paymentStatus', [fn('COUNT', col('id')), 'orders'], [fn('SUM', col('total')), 'amount']],
     group: ['paymentMethod', 'paymentStatus'],
     raw: true

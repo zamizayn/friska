@@ -682,7 +682,7 @@ export default function Orders() {
             </header>
 
             {/* Summary Stats Cards */}
-            {/* Orders and money received by payment method. Cancelled orders are left out, as in the PDF export. */}
+            {/* Orders and money received by payment method. Same figures as the PDF export; cancelled orders only count when filtered for. */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '24px' }}>
                 {[
                     { label: 'Cash on Delivery Orders', value: summary.codOrders || 0, icon: Banknote, color: '#b45309', bg: '#fef3c7' },

@@ -212,10 +212,8 @@ const getAllOrders = async (req, res) => {
             collectedOnline: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'online' } }) || 0,
             collectedManual: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'manual' } }) || 0,
             pendingCollection: await Order.sum('total', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' }, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
-            // Same as the "Offer Applied" figure in the PDF export: discounts on non-cancelled orders
-            offerApplied: where.status === 'cancelled'
-                ? 0
-                : await Order.sum('discountAmount', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' } } }) || 0,
+            // Same as the "Offer Applied" figure in the PDF export: cancelled orders only count when filtered for
+            offerApplied: await Order.sum('discountAmount', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' } } }) || 0,
             ...await getPaymentSummary(Order, where)
         };
 
@@ -241,7 +239,8 @@ const exportOrdersPdf = async (req, res) => {
         const { status, branchId, search, startDate, endDate } = req.query;
         const where = await req.getScope();
 
-        if (status && status !== 'cancelled') where.status = status;
+        // Cancelled orders are only exported when asked for
+        where.status = status || { [Op.ne]: 'cancelled' };
         if (branchId) where.branchId = branchId;
         if (search) {
             where[Op.or] = [
@@ -254,11 +253,6 @@ const exportOrdersPdf = async (req, res) => {
             if (startDate) where.createdAt[Op.gte] = new Date(startDate);
             if (endDate) where.createdAt[Op.lte] = new Date(new Date(endDate).setHours(23, 59, 59, 999));
         }
-
-        where.status = {
-            ...(where.status ? { [Op.eq]: where.status } : {}),
-            [Op.ne]: 'cancelled'
-        };
 
         const orders = await Order.findAll({
             where,
@@ -274,7 +268,7 @@ const exportOrdersPdf = async (req, res) => {
         const branchIdToLookup = branchId || req.user?.branchId;
         const branch = branchIdToLookup ? await Branch.findByPk(branchIdToLookup, { attributes: ['name', 'address'] }) : null;
 
-        // `where` already leaves out cancelled orders and follows the status filter, like the order list
+        // The totals cover the same orders as the list
         const offerApplied = await Order.sum('discountAmount', { where }) || 0;
         const totalSalesNet = await Order.sum('total', { where }) || 0;
         const summary = {

@@ -151,11 +151,13 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
             const boxH = 65;
             const startX = 50;
 
+            // Cancelled orders are neither sales nor money still to be collected
+            const cancelledOnly = filters.status === 'cancelled';
             const summaryData = [
-                { label: 'Total Sales', value: `Rs. ${totalSales.toLocaleString('en-IN')}`, color: accentColor, bg: '#e0e7ff' },
+                { label: cancelledOnly ? 'Cancelled Value' : 'Total Sales', value: `Rs. ${totalSales.toLocaleString('en-IN')}`, color: accentColor, bg: '#e0e7ff' },
                 { label: 'Offer Applied', value: `Rs. ${offerApplied.toLocaleString('en-IN')}`, color: warningColor, bg: '#fef3c7' },
                 { label: 'Balance in Hand', value: `Rs. ${balanceInHand.toLocaleString('en-IN')}`, color: successColor, bg: '#dcfce7' },
-                { label: 'Pending Payment', value: `Rs. ${pendingPayment.toLocaleString('en-IN')}`, color: dangerColor, bg: '#fee2e2' },
+                { label: cancelledOnly ? 'Not Collected' : 'Pending Payment', value: `Rs. ${pendingPayment.toLocaleString('en-IN')}`, color: dangerColor, bg: '#fee2e2' },
                 { label: 'Delivery Fees', value: `Rs. ${deliveryFees.toLocaleString('en-IN')}`, color: primaryColor, bg: '#f1f5f9' }
             ];
 

@@ -45,7 +45,10 @@ const EXPORT_MAX_ROWS = 50000;
 const findCustomers = async (req, { limit, offset }) => {
     // Only the Customers page asks for customers with no branch. Others, such as the offer broadcast, must
     // not reach more people because of it
-    const conditions = [await customerScope(req, { includeNoBranch: req.query.includeNoBranch === 'true' })];
+    const conditions = [await customerScope(req, {
+        includeNoBranch: req.query.includeNoBranch === 'true',
+        forOrder: req.query.forOrder === 'true'
+    })];
 
     if (req.query.phone) {
         conditions.push({ phone: { [Op.iLike]: `%${req.query.phone}%` } });

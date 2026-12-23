@@ -1,10 +1,11 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PackageOpen, Plus, User, MapPin, Trash2, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Tag, StickyNote, Globe, ClipboardList, Store } from 'lucide-react';
+import { PackageOpen, Plus, User, MapPin, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Tag, StickyNote, Globe, ClipboardList, Store } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import CustomerNoteModal from '../components/CustomerNoteModal';
+import ManualOrderItemRow from '../components/ManualOrderItemRow';
 import ManualOrderProductCard from '../components/ManualOrderProductCard';
-import { formatGrams, isWeighed, itemGrams, lineAmount, quantityLabel } from '../weightSale';
+import { isWeighed, itemGrams, lineAmount, quantityLabel } from '../weightSale';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -407,41 +408,53 @@ export default function Orders() {
     };
 
     // Lines are found by key: a product can be on the order once by the piece and several times by weight
+    const pieceLine = (prod) => ({
+        key: pieceKey(prod.id),
+        id: prod.id,
+        name: prod.name,
+        price: prod.price,
+        quantity: 1,
+        categoryName: prod.category?.name || 'Uncategorized',
+        image: prod.image || null,
+        stock: prod.stock ?? null
+    });
+
+    const weighedLine = (prod, grams) => {
+        weighingCount.current += 1;
+        return {
+            key: `weight-${weighingCount.current}`,
+            id: prod.id,
+            name: prod.name,
+            unit: 'kg',
+            price: prod.pricePerKg,
+            quantity: grams / 1000,
+            categoryName: prod.category?.name || 'Uncategorized',
+            image: prod.image || null
+        };
+    };
+
     const addItem = (productId) => {
         const prod = products.find(p => p.id === productId);
         if (!prod || (prod.stock != null && prod.stock <= 0)) return;
-        setFormData(prev => ({
-            ...prev,
-            items: [...prev.items, {
-                key: pieceKey(prod.id),
-                id: prod.id,
-                name: prod.name,
-                price: prod.price,
-                quantity: 1,
-                categoryName: prod.category?.name || 'Uncategorized',
-                image: prod.image || null,
-                stock: prod.stock ?? null
-            }]
-        }));
+        setFormData(prev => ({ ...prev, items: [...prev.items, pieceLine(prod)] }));
     };
 
     // Each weighing is its own line, so the invoice matches the scale readings
     const addWeighing = (prod, grams) => {
-        weighingCount.current += 1;
-        const key = `weight-${weighingCount.current}`;
-        setFormData(prev => ({
-            ...prev,
-            items: [...prev.items, {
-                key,
-                id: prod.id,
-                name: prod.name,
-                unit: 'kg',
-                price: prod.pricePerKg,
-                quantity: grams / 1000,
-                categoryName: prod.category?.name || 'Uncategorized',
-                image: prod.image || null
-            }]
-        }));
+        const line = weighedLine(prod, grams);
+        setFormData(prev => ({ ...prev, items: [...prev.items, line] }));
+    };
+
+    const replaceLine = (key, line) => {
+        setFormData(prev => ({ ...prev, items: prev.items.map(item => item.key === key ? line : item) }));
+    };
+
+    // Switching a line on the customer details step. The weight starts empty (0) and must be typed there.
+    const sellByWeight = (key, prod) => replaceLine(key, weighedLine(prod, 0));
+    const sellByPiece = (key, prod) => replaceLine(key, pieceLine(prod));
+
+    const setLineWeight = (key, grams) => {
+        setFormData(prev => ({ ...prev, items: prev.items.map(item => item.key === key ? { ...item, quantity: grams / 1000 } : item) }));
     };
 
     const updateQty = (key, delta) => {
@@ -541,6 +554,8 @@ export default function Orders() {
         e.preventDefault();
         if (placingOrder) return;
         if (formData.items.length === 0) return alert('Please add at least one product');
+        const unweighed = formData.items.find(i => isWeighed(i) && !itemGrams(i));
+        if (unweighed) return alert(`Type the weight of ${unweighed.name} in kg, like 1.340`);
 
         const subtotal = calculateTotal();
         const discountAmount = parseFloat(formData.discountAmount) || 0;
@@ -1292,33 +1307,16 @@ export default function Orders() {
                                     <div style={{ maxHeight: '300px', overflowY: 'auto', marginBottom: '24px' }}>
                                         {formData.items.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>No items selected. Go back to choose products.</p>}
                                         {formData.items.map(item => (
-                                            <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px', background: 'var(--bg-app)', borderRadius: '12px', marginBottom: '8px' }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-                                                    {item.image ? (
-                                                        <img src={item.image} alt={item.name} style={{ width: '44px', height: '44px', borderRadius: '10px', objectFit: 'cover', flexShrink: 0, background: '#f1f5f9' }} />
-                                                    ) : (
-                                                        <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                                            <PackageOpen size={20} style={{ opacity: 0.4 }} />
-                                                        </div>
-                                                    )}
-                                                    <div style={{ minWidth: 0 }}>
-                                                        <p style={{ fontWeight: 600, fontSize: '14px' }}>{item.name}</p>
-                                                        <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{isWeighed(item)
-                                                            ? `${formatGrams(itemGrams(item))} × ₹${item.price}/kg = ₹${lineAmount(item)}`
-                                                            : `₹${item.price} x ${item.quantity}`}</p>
-                                                    </div>
-                                                </div>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                                    {!isWeighed(item) && (
-                                                        <div style={{ display: 'flex', gap: '4px' }}>
-                                                            <button type="button" className="btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateQty(item.key, -1)}>-</button>
-                                                            <button type="button" className="btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateQty(item.key, 1)}>+</button>
-                                                        </div>
-                                                    )}
-                                                    <button type="button" onClick={() => removeItem(item.key)} style={{ color: 'var(--danger)', background: 'none', border: 'none' }}><Trash2 size={16} /></button>
-                                                </div>
-                                            </div>
+                                            <ManualOrderItemRow key={item.key} item={item} product={products.find(p => p.id === item.id)}
+                                                otherGrams={formData.items.reduce((sum, i) => sum + (i.id === item.id && i.key !== item.key && isWeighed(i) ? itemGrams(i) : 0), 0)}
+                                                canBePiece={!formData.items.some(i => i.key === pieceKey(item.id))}
+                                                onChangeQty={updateQty} onSetWeight={setLineWeight} onSellByWeight={sellByWeight} onSellByPiece={sellByPiece} onRemove={removeItem} />
                                         ))}
+                                        {products.length > 0 && formData.items.some(i => !isWeighed(i) && products.find(p => p.id === i.id)?.pricePerKg == null) && (
+                                            <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+                                                To type a weight for an item, first set its Price per kg in Products for this branch.
+                                            </p>
+                                        )}
                                     </div>
                                     <div style={{ borderTop: '2px dashed var(--border-color)', paddingTop: '16px' }}>
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>

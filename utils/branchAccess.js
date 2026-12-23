@@ -10,4 +10,22 @@ const canUseBranch = async (user, branchId) => {
     return !!await Branch.findOne({ where: { id, tenantId: user.tenantId }, attributes: ['id'] });
 };
 
-module.exports = { canUseBranch };
+/**
+ * The branch part of a list's filter: the branch the page asks for, within what the login may see.
+ * For a tenant login, getScope already narrows to branchId when the branch is theirs.
+ */
+const branchScope = async (req) => {
+    const where = await req.getScope();
+    if (req.query.branchId && req.user.role === 'superadmin') where.branchId = req.query.branchId;
+    if (req.query.branchId && req.user.role === 'branch') where.branchId = req.user.branchId;
+    return where;
+};
+
+/** The name of the branch the page is showing, or null for several branches or one of another business. */
+const shownBranchName = async (req) => {
+    const branchId = req.user.role === 'branch' ? req.user.branchId : req.query.branchId;
+    if (!branchId || !await canUseBranch(req.user, branchId)) return null;
+    return (await Branch.findByPk(branchId, { attributes: ['name'] }))?.name || null;
+};
+
+module.exports = { canUseBranch, branchScope, shownBranchName };

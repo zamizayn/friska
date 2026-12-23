@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { PassThrough } = require('node:stream');
-const { writeCustomersPdf, customerRow, fitText, describeFilters } = require('../services/customerExportService');
+const { writeCustomersPdf, customerRow, describeFilters } = require('../services/customerExportService');
+const { fitText } = require('../services/pdfFonts');
 
 const customer = (over = {}) => ({
     id: 27654, serialNumber: 72, name: 'Asha', phone: '919800000001', orderCount: 3, totalSpend: '123456.5',

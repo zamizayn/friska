@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { TrendingUp, ShoppingBag, Scale, IndianRupee, Search, Calendar, Filter, ArrowUpDown } from 'lucide-react';
+import { TrendingUp, ShoppingBag, Scale, IndianRupee, Search, Calendar, Filter, ArrowUpDown, FileText } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import { formatGrams } from '../weightSale';
+import { downloadFile } from '../downloadFile';
 import OrderSummaryCards from '../components/OrderSummaryCards';
 
 // What each sale type shows: everything, packs only, or weighed sales only
@@ -16,6 +17,8 @@ export default function ProductSales() {
     const [orderSummary, setOrderSummary] = useState(null);
     const [summaryError, setSummaryError] = useState(false);
     const latestRequest = useRef(0);
+    const [exporting, setExporting] = useState(false);
+    const [exportError, setExportError] = useState('');
     const [products, setProducts] = useState([]);
     const [tenants, setTenants] = useState([]);
     const [branches, setBranches] = useState([]);
@@ -51,6 +54,28 @@ export default function ProductSales() {
         } catch (e) { console.error(e); }
     };
 
+    const filterParams = (extra = {}) => new URLSearchParams(Object.entries({
+        tenantId: selectedTenantId, branchId: selectedBranchId, startDate, endDate, ...extra
+    }).filter(([, value]) => value));
+
+    // What the page shows, as a PDF: the same dates, branch, sale type and product
+    const exportPdf = async () => {
+        setExporting(true);
+        setExportError('');
+        try {
+            const params = filterParams({ saleType, productId: selectedProductId === 'all' ? '' : selectedProductId });
+            const res = await fetch(`${API_ENDPOINTS.PRODUCT_SALES}/export/pdf?${params}`, { headers: getHeaders() });
+            if (res.status === 401) return navigate('/login');
+            if (!res.ok) throw new Error(`Export failed with status ${res.status}`);
+            downloadFile(await res.blob(), `product_sales_${startDate || 'all'}_${endDate || 'all'}.pdf`);
+        } catch (e) {
+            console.error('Product sales PDF export failed:', e);
+            setExportError('Could not export the PDF. Please try again.');
+        } finally {
+            setExporting(false);
+        }
+    };
+
     // The order cards from the Orders page, for the same dates and branch as the product sales
     const fetchOrderSummary = async (params, isLatest) => {
         let summary = null;
@@ -69,9 +94,7 @@ export default function ProductSales() {
         // Answers can arrive out of order when the filters change quickly; only the last one counts
         const request = ++latestRequest.current;
         const isLatest = () => request === latestRequest.current;
-        const params = new URLSearchParams(Object.entries({
-            tenantId: selectedTenantId, branchId: selectedBranchId, startDate, endDate
-        }).filter(([, value]) => value));
+        const params = filterParams();
 
         setLoading(true);
         fetchOrderSummary(params, isLatest);
@@ -146,12 +169,12 @@ export default function ProductSales() {
 
     return (
         <div className="dashboard-content">
-            <header className="page-header" style={{ marginBottom: '24px' }}>
+            <header className="page-header" style={{ marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
                 <div>
                     <h1 style={{ fontSize: '24px', fontWeight: 800 }}>Product Sales Analytics</h1>
                     <p style={{ color: 'var(--text-muted)' }}>Track performance and revenue per product</p>
                 </div>
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
                     {role === 'superadmin' && (
                         <div className="input-group-row">
                             <select 
@@ -189,8 +212,14 @@ export default function ProductSales() {
                         <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} />
                     </div>
                     <button className="btn-primary" onClick={fetchSalesData}>Apply</button>
+                    <button className="btn-outline" onClick={exportPdf} disabled={exporting}>
+                        <FileText size={18} /> {exporting ? 'Exporting...' : 'Export PDF'}
+                    </button>
                 </div>
             </header>
+            {exportError && (
+                <p role="alert" style={{ fontSize: '13px', color: '#b91c1c', marginBottom: '16px' }}>{exportError}</p>
+            )}
 
             <div className="stats-overview-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px', marginBottom: '32px' }}>
                 <div className="white-card stat-mini">

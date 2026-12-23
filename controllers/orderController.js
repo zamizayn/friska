@@ -12,6 +12,7 @@ const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes
 const { saveCustomer } = require('../services/customerRecord');
 const { isWeighed, priceWeighedItems, itemsSubtotal, WeightSaleError } = require('../utils/weightSale');
 const { lineProductId, completePieceItems } = require('../utils/orderItems');
+const { branchScope } = require('../utils/branchAccess');
 const fs = require('fs');
 
 // Orders made in the admin: 'manual', or 'counter' for a sale at the shop counter
@@ -184,11 +185,8 @@ const getOrderById = async (req, res) => {
 // The orders a page's filters ask for, within what the login may see. The list, its PDF and the
 // summary cards all use this, so their figures match for the same filters.
 const orderFilters = async (req) => {
-    const { status, branchId, search, startDate, endDate } = req.query;
-    // For a tenant login, getScope already narrows to branchId when the branch is theirs
-    const where = await req.getScope();
-    if (branchId && req.user.role === 'superadmin') where.branchId = branchId;
-    if (branchId && req.user.role === 'branch') where.branchId = req.user.branchId;
+    const { status, search, startDate, endDate } = req.query;
+    const where = await branchScope(req);
     if (status) where.status = status;
     if (search) {
         where[Op.or] = [

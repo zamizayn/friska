@@ -2,7 +2,10 @@ const { Order, Product, Tenant, Branch, CustomerLog, Category } = require('../mo
 const { Op, fn, col } = require('sequelize');
 const { parseActivityPaging, parseBranchFilter, collectLookupIds, enrichActivityLogs } = require('../utils/activityFeed');
 const { isWeighed, weighedLineTotal } = require('../utils/weightSale');
-const { summariseProductSales, topProductsByRevenue } = require('../utils/productSales');
+const { summariseProductSales, viewProductSales, topProductsByRevenue } = require('../utils/productSales');
+const { branchScope, shownBranchName } = require('../utils/branchAccess');
+const { getOrderSummary } = require('../services/orderSummary');
+const { writeProductSalesPdf } = require('../services/productSalesExportService');
 
 // Refresh product/category names for a page of activity logs with one query per table (no N+1).
 const withCurrentNames = async (logs) => {
@@ -237,61 +240,91 @@ const getActivityFeed = async (req, res) => {
     }
 };
 
+// The orders product sales are counted from: the page's dates and branch, without cancelled ones
+const productSalesOrders = (scope, { startDate, endDate }) => {
+    const where = { ...scope };
+    if (startDate || endDate) {
+        where.createdAt = {};
+        if (startDate) where.createdAt[Op.gte] = new Date(startDate);
+        if (endDate) where.createdAt[Op.lte] = new Date(new Date(endDate).setHours(23, 59, 59, 999));
+    }
+    return where;
+};
+
+/** Every product of the page's branch with what it sold in the page's dates, best sellers first. */
+const findProductSales = async (scope, orderWhere) => {
+    const allProducts = await Product.findAll({
+        where: scope,
+        attributes: ['id', 'name', 'price', 'pricePerKg'],
+        raw: true
+    });
+    const orders = await Order.findAll({
+        where: { ...orderWhere, status: { [Op.ne]: 'cancelled' } },
+        attributes: ['items', 'discountAmount', 'subtotalBeforeTax'],
+        raw: true
+    });
+
+    const sales = summariseProductSales(orders);
+    const none = { totalQuantity: 0, totalGrams: 0, packRevenue: 0, weightRevenue: 0 };
+
+    return allProducts.map(p => {
+        const { totalQuantity, totalGrams, packRevenue, weightRevenue } = sales.get(p.id) || none;
+        return {
+            id: p.id,
+            name: p.name,
+            price: p.price,
+            pricePerKg: p.pricePerKg,
+            // Pieces only: weight sold is totalGrams
+            totalQuantity,
+            totalGrams,
+            packRevenue,
+            weightRevenue,
+            totalRevenue: packRevenue + weightRevenue
+        };
+    }).sort((a, b) => b.totalRevenue - a.totalRevenue);
+};
+
 const getProductSales = async (req, res) => {
     try {
-        const { startDate, endDate, branchId } = req.query;
-        const where = await req.getScope();
-
-        const productWhere = { ...where };
-        if (branchId) productWhere.branchId = branchId;
-        const allProducts = await Product.findAll({
-            where: productWhere,
-            attributes: ['id', 'name', 'price', 'pricePerKg'],
-            raw: true
-        });
-
-        const orderWhere = { ...where };
-        orderWhere.status = { [Op.ne]: 'cancelled' };
-        if (branchId) orderWhere.branchId = branchId;
-        if (startDate || endDate) {
-            orderWhere.createdAt = {};
-            if (startDate) orderWhere.createdAt[Op.gte] = new Date(startDate);
-            if (endDate) orderWhere.createdAt[Op.lte] = new Date(new Date(endDate).setHours(23, 59, 59, 999));
-        }
-
-        const orders = await Order.findAll({
-            where: orderWhere,
-            attributes: ['items', 'discountAmount', 'subtotalBeforeTax'],
-            raw: true
-        });
-
-        const sales = summariseProductSales(orders);
-        const none = { totalQuantity: 0, totalGrams: 0, packRevenue: 0, weightRevenue: 0 };
-
-        const result = allProducts.map(p => {
-            const { totalQuantity, totalGrams, packRevenue, weightRevenue } = sales.get(p.id) || none;
-            return {
-                id: p.id,
-                name: p.name,
-                price: p.price,
-                pricePerKg: p.pricePerKg,
-                // Pieces only: weight sold is totalGrams
-                totalQuantity,
-                totalGrams,
-                packRevenue,
-                weightRevenue,
-                totalRevenue: packRevenue + weightRevenue
-            };
-        }).sort((a, b) => b.totalRevenue - a.totalRevenue);
-
-        res.json(result);
+        const scope = await branchScope(req);
+        res.json(await findProductSales(scope, productSalesOrders(scope, req.query)));
     } catch (e) {
         res.status(500).json({ error: e.message });
+    }
+};
+
+/** The Product Sales page as a PDF, with its filters and both sets of cards. */
+const exportProductSalesPdf = async (req, res) => {
+    try {
+        const { startDate, endDate, productId } = req.query;
+        const saleType = ['packed', 'weight'].includes(req.query.saleType) ? req.query.saleType : 'all';
+        const scope = await branchScope(req);
+        const orderWhere = productSalesOrders(scope, req.query);
+        const [rows, orders, branchName] = await Promise.all([
+            findProductSales(scope, orderWhere),
+            getOrderSummary(Order, orderWhere),
+            shownBranchName(req)
+        ]);
+        const { products, totals } = viewProductSales(rows, { saleType, productId });
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', 'attachment; filename=product_sales.pdf');
+        writeProductSalesPdf(res, {
+            products, totals, orders, branchName,
+            filters: { startDate, endDate, saleType, productName: productId && products[0]?.name }
+        });
+    } catch (e) {
+        console.error('Product sales PDF export failed:', e.message);
+        // Once pages have been sent the only way to signal failure is to cut the download off
+        if (res.headersSent) return res.destroy(e);
+        res.removeHeader('Content-Disposition');
+        res.status(500).json({ error: 'Could not make the PDF. Please try again.' });
     }
 };
 
 module.exports = {
     getDashboardAnalytics,
     getActivityFeed,
-    getProductSales
+    getProductSales,
+    exportProductSalesPdf
 };

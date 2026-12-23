@@ -36,6 +36,29 @@ const summariseProductSales = (orders) => {
     return sales;
 };
 
+/**
+ * What the Product Sales page shows for its sale type ('all', 'packed' or 'weight') and product filter:
+ * { products, totals }, best sellers first. As on the page, the totals and shares cover every product of
+ * that sale type, whichever product is picked. wstore_admin/src/pages/ProductSales.jsx does the same.
+ */
+const viewProductSales = (rows, { saleType = 'all', productId } = {}) => {
+    const showPacks = saleType !== 'weight';
+    const showWeight = saleType !== 'packed';
+    const typed = rows
+        .map(p => ({ ...p, shownRevenue: (showPacks ? p.packRevenue : 0) + (showWeight ? p.weightRevenue : 0) }))
+        .filter(p => showPacks || p.pricePerKg != null || p.totalGrams > 0)
+        .sort((a, b) => b.shownRevenue - a.shownRevenue);
+    const sum = (key) => typed.reduce((total, p) => total + p[key], 0);
+    const totals = {
+        revenue: sum('shownRevenue'), packs: sum('totalQuantity'), grams: sum('totalGrams'),
+        packRevenue: sum('packRevenue'), weightRevenue: sum('weightRevenue')
+    };
+    const products = typed
+        .filter(p => !productId || String(p.id) === String(productId))
+        .map(p => ({ ...p, share: totals.revenue > 0 ? Math.round((p.shownRevenue / totals.revenue) * 100) : 0 }));
+    return { products, totals };
+};
+
 /** The best sellers by revenue. Pieces and kg can't be ranked against each other by count. */
 const topProductsByRevenue = (orders, limit = 5) => {
     const totals = new Map();
@@ -56,4 +79,4 @@ const topProductsByRevenue = (orders, limit = 5) => {
     return [...totals.values()].sort((a, b) => b.revenue - a.revenue).slice(0, limit);
 };
 
-module.exports = { summariseProductSales, topProductsByRevenue };
+module.exports = { summariseProductSales, viewProductSales, topProductsByRevenue };

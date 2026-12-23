@@ -29,6 +29,7 @@ router.use('/branches', branchRoutes); // The rest of branch routes are protecte
 router.use('/support-requests', require('./support'));
 router.use('/analytics', require('./analytics'));
 router.get('/product-sales', require('../../controllers/analyticsController').getProductSales);
+router.get('/product-sales/export/pdf', require('../../controllers/analyticsController').exportProductSalesPdf);
 router.use('/notifications', require('./notification'));
 router.use('/fcm', require('./fcm'));
 router.use('/offers', require('./offer'));

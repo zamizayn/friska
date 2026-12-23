@@ -46,6 +46,9 @@ const parseCatalogDescription = (description) => {
     return items;
 };
 
+// The summary cards: four in a row, fewer when they would be narrower than 240px
+const SUMMARY_COLUMNS = 'repeat(auto-fit, minmax(max(240px, calc((100% - 72px) / 4)), 1fr))';
+
 // Where an order came from. Online = placed on WhatsApp or the web catalog; the other two are made in the admin.
 const ORDER_SOURCES = {
     online: { label: 'Online Order', background: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
@@ -653,7 +656,7 @@ export default function Orders() {
 
             {/* Summary Stats Cards */}
             {/* Orders and money received by payment method. Same figures as the PDF export; cancelled orders only count when filtered for. */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '24px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: SUMMARY_COLUMNS, gap: '24px', marginBottom: '24px' }}>
                 {[
                     { label: 'Cash on Delivery Orders', value: summary.codOrders || 0, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
                     { label: 'Online Payment Orders', value: summary.onlinePaymentOrders || 0, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' },
@@ -672,7 +675,7 @@ export default function Orders() {
                 ))}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '32px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: SUMMARY_COLUMNS, gap: '24px', marginBottom: '32px' }}>
                 <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
                     <div style={{ width: '48px', height: '48px', background: '#dcfce7', color: '#10b981', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <CheckCircle size={24} />
@@ -719,8 +722,18 @@ export default function Orders() {
                         <ClipboardList size={24} />
                     </div>
                     <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Manual & Counter Received</p>
+                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Manual Orders Received</p>
                         <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{(summary.collectedManual || 0).toLocaleString()}</h2>
+                    </div>
+                </div>
+
+                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
+                    <div style={{ width: '48px', height: '48px', background: '#f5f3ff', color: '#6d28d9', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <Scale size={24} />
+                    </div>
+                    <div>
+                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Counter Sales Received</p>
+                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{(summary.collectedCounter || 0).toLocaleString()}</h2>
                     </div>
                 </div>
 

@@ -170,42 +170,39 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 doc.fillColor(secondaryColor).fontSize(8).text(item.label, x, summaryY + 35, { width: boxW, align: 'center' });
             });
 
+            // A row of equal boxes, each an amount or count with its label below
+            const smallBoxH = 37;
+            const drawBoxes = (boxes, y) => {
+                const width = (495 - (boxes.length - 1) * boxGap) / boxes.length;
+                boxes.forEach((item, i) => {
+                    const x = startX + i * (width + boxGap);
+                    doc.roundedRect(x, y, width, smallBoxH, 8).fill(item.bg);
+                    pickFont(doc, 'bold', item.value);
+                    doc.fillColor(item.color).fontSize(11).text(item.value, x, y + 5, { width, align: 'center' });
+                    pickFont(doc, 'regular', item.label);
+                    doc.fillColor(secondaryColor).fontSize(8).text(item.label, x, y + 21, { width, align: 'center' });
+                });
+            };
+            const rupees = (amount) => `Rs. ${(amount ?? 0).toLocaleString('en-IN')}`;
+
             // Amount received (paid orders), split by where the order came from
             const sourceY = summaryY + boxH + 10;
-            const sourceBoxW = (495 - boxGap) / 2;
-            const sourceBoxH = 30;
-            [
-                { label: 'Online Orders Received', value: summary.onlineReceived ?? 0, color: '#1d4ed8', bg: '#eff6ff' },
-                { label: 'Manual & Counter Received', value: summary.manualReceived ?? 0, color: '#c2410c', bg: '#fff7ed' }
-            ].forEach((item, i) => {
-                const x = startX + i * (sourceBoxW + boxGap);
-                const value = `Rs. ${item.value.toLocaleString('en-IN')}`;
-                doc.roundedRect(x, sourceY, sourceBoxW, sourceBoxH, 8).fill(item.bg);
-                pickFont(doc, 'regular', item.label);
-                doc.fillColor(secondaryColor).fontSize(9).text(item.label, x + 14, sourceY + 10, { width: sourceBoxW / 2 });
-                pickFont(doc, 'bold', value);
-                doc.fillColor(item.color).fontSize(11).text(value, x + sourceBoxW / 2, sourceY + 9, { width: sourceBoxW / 2 - 14, align: 'right' });
-            });
+            drawBoxes([
+                { label: 'Online Orders Received', value: rupees(summary.onlineReceived), color: '#1d4ed8', bg: '#eff6ff' },
+                { label: 'Manual Orders Received', value: rupees(summary.manualReceived), color: '#c2410c', bg: '#fff7ed' },
+                { label: 'Counter Sales Received', value: rupees(summary.counterReceived), color: '#6d28d9', bg: '#f5f3ff' }
+            ], sourceY);
 
             // The same split by payment method as the cards on the Orders page
-            const paymentY = sourceY + sourceBoxH + 10;
-            const paymentBoxW = (495 - 3 * boxGap) / 4;
-            const paymentBoxH = 44;
-            [
+            const paymentY = sourceY + smallBoxH + 10;
+            drawBoxes([
                 { label: 'Cash on Delivery Orders', value: String(summary.codOrders ?? 0), color: '#b45309', bg: '#fef3c7' },
                 { label: 'Online Payment Orders', value: String(summary.onlinePaymentOrders ?? 0), color: '#0e7490', bg: '#ecfeff' },
-                { label: 'Cash on Delivery Received', value: `Rs. ${(summary.codReceived ?? 0).toLocaleString('en-IN')}`, color: '#b45309', bg: '#fef3c7' },
-                { label: 'Online Payment Received', value: `Rs. ${(summary.onlinePaymentReceived ?? 0).toLocaleString('en-IN')}`, color: '#0e7490', bg: '#ecfeff' }
-            ].forEach((item, i) => {
-                const x = startX + i * (paymentBoxW + boxGap);
-                doc.roundedRect(x, paymentY, paymentBoxW, paymentBoxH, 8).fill(item.bg);
-                pickFont(doc, 'bold', item.value);
-                doc.fillColor(item.color).fontSize(11).text(item.value, x, paymentY + 7, { width: paymentBoxW, align: 'center' });
-                pickFont(doc, 'regular', item.label);
-                doc.fillColor(secondaryColor).fontSize(8).text(item.label, x, paymentY + 26, { width: paymentBoxW, align: 'center' });
-            });
+                { label: 'Cash on Delivery Received', value: rupees(summary.codReceived), color: '#b45309', bg: '#fef3c7' },
+                { label: 'Online Payment Received', value: rupees(summary.onlinePaymentReceived), color: '#0e7490', bg: '#ecfeff' }
+            ], paymentY);
 
-            let tableTop = paymentY + paymentBoxH + 25;
+            let tableTop = paymentY + smallBoxH + 25;
 
             const tableHeader = ['#', 'Customer', 'Phone', 'Items', 'Delivery', 'Amount', 'Payment', 'Date & Time'];
             const colWidths = [30, 62, 58, 90, 46, 55, 50, 104];

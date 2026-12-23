@@ -228,16 +228,21 @@ const getAllOrders = async (req, res) => {
             return { ...plain, distanceFromBranch: distance };
         });
 
+        // As in the PDF export, cancelled orders only count in the amounts when filtered for
+        const amountWhere = { ...where, status: where.status || { [Op.ne]: 'cancelled' } };
+        const received = async (source) => await Order.sum('total', {
+            where: { ...amountWhere, paymentStatus: 'paid', ...(source ? { source } : {}) }
+        }) || 0;
         const stats = {
             completed: await Order.count({ where: { ...where, status: 'delivered' } }),
             pending: await Order.count({ where: { ...where, status: { [Op.in]: ['pending', 'shipped'] } } }),
-            collected: await Order.sum('total', { where: { ...where, paymentStatus: 'paid' } }) || 0,
+            collected: await received(),
             // The same amount received, split by where the order came from
-            collectedOnline: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'online' } }) || 0,
-            collectedManual: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: ['manual', COUNTER_SOURCE] } }) || 0,
-            pendingCollection: await Order.sum('total', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' }, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
-            // Same as the "Offer Applied" figure in the PDF export: cancelled orders only count when filtered for
-            offerApplied: await Order.sum('discountAmount', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' } } }) || 0,
+            collectedOnline: await received('online'),
+            collectedManual: await received('manual'),
+            collectedCounter: await received(COUNTER_SOURCE),
+            pendingCollection: await Order.sum('total', { where: { ...amountWhere, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
+            offerApplied: await Order.sum('discountAmount', { where: amountWhere }) || 0,
             ...await getPaymentSummary(Order, where)
         };
 
@@ -301,7 +306,8 @@ const exportOrdersPdf = async (req, res) => {
             balanceInHand: await Order.sum('total', { where: { ...where, paymentStatus: 'paid' } }) || 0,
             // Balance in hand split by where the order came from
             onlineReceived: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'online' } }) || 0,
-            manualReceived: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: ['manual', COUNTER_SOURCE] } }) || 0,
+            manualReceived: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'manual' } }) || 0,
+            counterReceived: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: COUNTER_SOURCE } }) || 0,
             pendingPayment: await Order.sum('total', { where: { ...where, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
             deliveryFees: await Order.sum('deliveryFee', { where }) || 0,
             ...await getPaymentSummary(Order, where)

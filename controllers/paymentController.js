@@ -77,7 +77,7 @@ const handleRazorpayWebhook = async (req, res) => {
           await order.save();
 
           // Notify customer on WhatsApp
-          try {
+          if (order.whatsappUpdates) try {
             const config = await getTenantConfig(order.tenantId || (await order.getBranch())?.tenantId);
             await sendTextMessage(order.customerPhone, `✅ *Payment Confirmed!*\n\nWe have received your payment for Order *#${order.id}*. Your order is being processed. 🛍️`, config);
           } catch (notifError) {

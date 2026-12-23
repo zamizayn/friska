@@ -401,7 +401,7 @@ const syncProductToMeta = async (product, config) => {
                     image_url: product.image,
                     price: Math.round(product.price * 100),
                     currency: 'INR',
-                    availability: (product.stock && product.stock > 0) ? 'in stock' : 'out of stock',
+                    availability: (!product.isOffline && product.stock && product.stock > 0) ? 'in stock' : 'out of stock',
                     condition: 'new',
                     url: `https://wstore.app/p/${product.id}`
                 }

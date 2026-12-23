@@ -172,7 +172,7 @@ const getDashboardAnalytics = async (req, res) => {
         // Non-filtered Metadata (always include if 'all')
         if (section === 'all') {
             response.lowStock = await Product.findAll({
-                where: await req.getScope({ stock: { [Op.lte]: 10 } }),
+                where: await req.getScope({ stock: { [Op.lte]: 10 }, isOffline: false }),
                 attributes: ['id', 'name', 'stock'],
                 raw: true
             });

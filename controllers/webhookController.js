@@ -703,6 +703,7 @@ const handleSearching = async (from, text, session, tenant) => {
                     ]
                 },
                 { branchId: session.branchId || { [Op.not]: null } },
+                { isOffline: false },
                 // Exclude out-of-stock items from search results
                 { [Op.or]: [{ stock: { [Op.gt]: 0 } }, { stock: null }] }
             ]
@@ -923,7 +924,7 @@ const renderCategoryProducts = async (from, category, session, tenant) => {
             : [['name', 'ASC']];
 
     const { count, rows: catProducts } = await Product.findAndCountAll({
-        where: { categoryId: category.id, branchId },
+        where: { categoryId: category.id, branchId, isOffline: false },
         order: [['priority', 'ASC'], ...orderAttr],
         limit,
         offset: (page - 1) * limit
@@ -970,7 +971,7 @@ const handleAllProducts = async (from, session, tenant) => {
     const limit = 10;
 
     const { count, rows: products } = await Product.findAndCountAll({
-        where: { branchId: session.branchId },
+        where: { branchId: session.branchId, isOffline: false },
         order: [['priority', 'ASC'], ['name', 'ASC']],
         limit,
         offset: (page - 1) * limit
@@ -1059,7 +1060,7 @@ const handleCategorySelection = async (from, text, session, tenant) => {
             : [['name', 'ASC']];
 
     const { count, rows: catProducts } = await Product.findAndCountAll({
-        where: { categoryId: category.id, branchId },
+        where: { categoryId: category.id, branchId, isOffline: false },
         order: [['priority', 'ASC'], ...orderAttr],
         limit,
         offset: (page - 1) * limit
@@ -1130,7 +1131,7 @@ const handlePaginationAndSorting = async (from, text, session) => {
 // =========================
 const handleProductSelection = async (from, text, session, tenant) => {
     const productId = text.replace('product_', '');
-    const selectedProduct = await Product.findByPk(productId);
+    const selectedProduct = await Product.findOne({ where: { id: productId, isOffline: false } });
 
     if (!selectedProduct) return await sendTextMessage(from, 'Invalid product ❌', session.config);
 
@@ -1155,7 +1156,7 @@ const handleAddToCart = async (from, text, session) => {
     if (!await validateShopOpen(from, session)) return;
     const isBuy = text.startsWith('buy_');
     const productId = isBuy ? text.replace('buy_', '') : text.replace('add_', '');
-    const product = await Product.findByPk(productId);
+    const product = await Product.findOne({ where: { id: productId, isOffline: false } });
 
     if (!product) return await sendTextMessage(from, '❌ Product not found.', session.config);
 
@@ -1181,7 +1182,7 @@ const handleQuantitySelection = async (from, text, session) => {
         return await sendTextMessage(from, '❌ Invalid quantity. Please enter a number (e.g. 1, 2, 5).', session.config);
     }
 
-    const product = await Product.findByPk(session.pendingProductId);
+    const product = await Product.findOne({ where: { id: session.pendingProductId, isOffline: false } });
     if (!product) return await sendTextMessage(from, '❌ Product not found.', session.config);
 
     const action = session.pendingAction;
@@ -1275,7 +1276,7 @@ const checkCartStock = async (userCart) => {
     if (userCart.length === 0) return null;
     const productIds = userCart.map(item => item.id);
     const products = await Product.findAll({
-        where: { id: { [Op.in]: productIds } }
+        where: { id: { [Op.in]: productIds }, isOffline: false }
     });
     const productMap = new Map(products.map(p => [p.id, p]));
     for (const item of userCart) {
@@ -1297,7 +1298,7 @@ const matchCatalogProduct = async (itemName, branchId, options = {}) => {
     const findOpts = { transaction: options.transaction || null };
     // 1. Exact match (case-insensitive)
     let product = await Product.findOne({
-        where: { name: { [Op.iLike]: itemName }, branchId },
+        where: { name: { [Op.iLike]: itemName }, branchId, isOffline: false },
         ...findOpts
     });
     if (product) return product;
@@ -1305,14 +1306,14 @@ const matchCatalogProduct = async (itemName, branchId, options = {}) => {
     const stripped = itemName.replace(/\([^)]*\)/g, '').trim().replace(/\s+/g, ' ');
     if (stripped !== itemName) {
         product = await Product.findOne({
-            where: { name: { [Op.iLike]: stripped }, branchId },
+            where: { name: { [Op.iLike]: stripped }, branchId, isOffline: false },
             ...findOpts
         });
         if (product) return product;
     }
     // 3. Starts-with (handles DB names that are more complete)
     product = await Product.findOne({
-        where: { name: { [Op.iLike]: `${itemName}%` }, branchId },
+        where: { name: { [Op.iLike]: `${itemName}%` }, branchId, isOffline: false },
         ...findOpts
     });
     if (product) return product;
@@ -1320,7 +1321,7 @@ const matchCatalogProduct = async (itemName, branchId, options = {}) => {
     const normalizedParens = itemName.replace(/\(\s*([^)]*?)\s*\)/g, '($1)');
     if (normalizedParens !== itemName) {
         product = await Product.findOne({
-            where: { name: { [Op.iLike]: `${normalizedParens}%` }, branchId },
+            where: { name: { [Op.iLike]: `${normalizedParens}%` }, branchId, isOffline: false },
             ...findOpts
         });
         if (product) return product;
@@ -1653,7 +1654,7 @@ const handlePaymentSelection = async (from, text, session, tenant) => {
             if (!isCatalogOrder) {
                 const productIds = userCart.map(item => item.id);
                 const products = await Product.findAll({
-                    where: { id: { [Op.in]: productIds } },
+                    where: { id: { [Op.in]: productIds }, isOffline: false },
                     lock: t.LOCK.UPDATE,
                     transaction: t
                 });
@@ -1952,7 +1953,7 @@ const resolveNativeItems = async (productItems, sessionBranchId, tenantId) => {
         listedPrice: parseFloat(i.item_price)
     }));
     const candidates = branchIds.length ? await Product.findAll({
-        where: { retailerId: { [Op.in]: wanted.map(w => w.retailerId) }, branchId: { [Op.in]: branchIds } }
+        where: { retailerId: { [Op.in]: wanted.map(w => w.retailerId) }, branchId: { [Op.in]: branchIds }, isOffline: false }
     }) : [];
 
     const ownIn = (branchId, retailerId) => candidates.find(p => p.branchId === branchId && p.retailerId === retailerId);

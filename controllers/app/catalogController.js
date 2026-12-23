@@ -41,9 +41,9 @@ const getPublicCatalog = async (req, res) => {
 
         // 4. Fetch Products across all branches
         const products = await Product.findAll({
-            where: { branchId: branchIds },
+            where: { branchId: branchIds, isOffline: false },
             // Selling by weight is for manual orders only, so it stays out of the public catalog
-            attributes: { exclude: ['pricePerKg', 'looseStockGrams'] },
+            attributes: { exclude: ['pricePerKg', 'looseStockGrams', 'isOffline'] },
             include: [{ 
                 model: Category, 
                 as: 'category', 

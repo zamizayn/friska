@@ -81,6 +81,12 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
       defaultValue: false
     },
+    // false = no WhatsApp messages to the customer about this order (chosen in a manual order)
+    whatsappUpdates: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true
+    },
     isNewCustomer: {
       type: DataTypes.BOOLEAN,
       defaultValue: false

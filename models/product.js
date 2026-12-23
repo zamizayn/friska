@@ -44,6 +44,12 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: true,
       defaultValue: null
     },
+    // Sold only in the store, by weight, in manual orders; hidden from the web catalog and WhatsApp
+    isOffline: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false
+    },
     branchId: DataTypes.INTEGER,
     retailerId: {
       type: DataTypes.STRING,

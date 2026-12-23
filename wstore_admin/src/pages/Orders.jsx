@@ -151,6 +151,7 @@ export default function Orders() {
         paymentMethod: 'Cash on Delivery',
         discountAmount: '',
         fulfilmentType: 'delivery',
+        whatsappUpdates: true,
         branchId: defaultBranchId
     });
 
@@ -189,7 +190,7 @@ export default function Orders() {
     const fetchProducts = async (branchId) => {
         setProductsLoading(true);
         try {
-            const res = await fetch(`${API_ENDPOINTS.PRODUCTS_BASIC}?branchId=${branchId || ''}`, { headers: getHeaders() });
+            const res = await fetch(`${API_ENDPOINTS.PRODUCTS_BASIC}?includeOffline=true&branchId=${branchId || ''}`, { headers: getHeaders() });
             const result = res.ok ? await res.json() : [];
             setProducts(Array.isArray(result) ? result : []);
         } catch {
@@ -482,7 +483,7 @@ export default function Orders() {
     const detailsStepNo = branchStepShown ? 3 : 2;
     const totalSteps = branchStepShown ? 3 : 2;
 
-    const blankOrder = (branchId) => ({ customerPhone: '', customerName: '', address: '', formattedAddress: '', items: [], status: 'pending', paymentMethod: 'Cash on Delivery', discountAmount: '', fulfilmentType: 'delivery', branchId });
+    const blankOrder = (branchId) => ({ customerPhone: '', customerName: '', address: '', formattedAddress: '', items: [], status: 'pending', paymentMethod: 'Cash on Delivery', discountAmount: '', fulfilmentType: 'delivery', whatsappUpdates: true, branchId });
 
     // Opens the manual order. The branch step is skipped when there is nothing to choose:
     // a branch login, or a tenant with a single branch, goes straight to the products.
@@ -1184,6 +1185,13 @@ export default function Orders() {
                                             <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><b>Customer note:</b> {manualNote}</span>
                                         </div>
                                     )}
+                                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '20px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
+                                        <input type="checkbox" checked={!formData.whatsappUpdates} onChange={e => setFormData(prev => ({ ...prev, whatsappUpdates: !e.target.checked }))}
+                                            style={{ width: '18px', height: '18px', flexShrink: 0, accentColor: 'var(--accent)' }} />
+                                        <span>Don't send WhatsApp messages
+                                            <span style={{ display: 'block', fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)' }}>No status updates, invoice or rating request for this order.</span>
+                                        </span>
+                                    </label>
                                     <div className="input-group">
                                         <label>Customer Name</label>
                                         <input type="text" placeholder="e.g. John Doe" value={formData.customerName} onChange={e => setFormData({ ...formData, customerName: e.target.value })} required />
@@ -1334,7 +1342,7 @@ export default function Orders() {
                                         ))}
                                         {products.length > 0 && formData.items.some(i => !isWeighed(i) && products.find(p => p.id === i.id)?.pricePerKg == null) && (
                                             <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-                                                To type a weight for an item, first set its Price per kg in Products for this branch.
+                                                To type a weight for an item, first set it to Both or Offline in Products for this branch, with a Price per kg.
                                             </p>
                                         )}
                                     </div>
@@ -1475,7 +1483,7 @@ export default function Orders() {
                             <div>
                                 <h3 style={{ marginBottom: '4px' }}>Order Details</h3>
                                 <p style={{ fontSize: '13px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    Order ID: #{viewingOrder.id} <OrderSourceTag source={viewingOrder.source} /> {isPickup(viewingOrder) && <PickupTag />}
+                                    Order ID: #{viewingOrder.id} <OrderSourceTag source={viewingOrder.source} /> {isPickup(viewingOrder) && <PickupTag />} {viewingOrder.whatsappUpdates === false && <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>· No WhatsApp messages</span>}
                                 </p>
                             </div>
                             <button className="btn-outline" style={{ border: 'none', padding: '4px' }} onClick={() => setViewModalOpen(false)}>✕</button>

@@ -68,7 +68,7 @@ export default function ManualOrderItemRow({ item, product, otherGrams, canBePie
             {(weighed || byWeight) && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px', flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', gap: '4px' }}>
-                        {modeButton('Piece', !weighed, weighed && (!product || !canBePiece || packsSoldOut), () => onSellByPiece(item.key, product))}
+                        {!product?.isOffline && modeButton('Piece', !weighed, weighed && (!product || !canBePiece || packsSoldOut), () => onSellByPiece(item.key, product))}
                         {modeButton('Weight', weighed, !weighed && looseLeft <= 0, () => onSellByWeight(item.key, product))}
                     </div>
                     {weighed && (

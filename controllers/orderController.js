@@ -82,6 +82,10 @@ const createOrder = async (req, res) => {
         const hasWeighed = requestItems.some(isWeighed);
         if (hasWeighed && !branch) return res.status(400).json({ error: 'Choose a branch to sell by weight' });
 
+        const pieceIds = requestItems.filter(i => !isWeighed(i)).map(i => Number(i.id)).filter(Number.isInteger);
+        const offline = pieceIds.length ? await Product.findOne({ where: { id: pieceIds, isOffline: true } }) : null;
+        if (offline) return res.status(400).json({ error: `${offline.name} is sold by weight only` });
+
         // The order, its customer and the loose stock it uses are saved together or not at all
         const order = await sequelize.transaction(async (transaction) => {
             let weighed = {};
@@ -125,6 +129,7 @@ const createOrder = async (req, res) => {
                 source: 'manual',
                 fulfilmentType,
                 stockReturned: false,
+                whatsappUpdates: req.body.whatsappUpdates !== false,
                 total: afterDiscount + deliveryFee,
                 deliveryFee,
                 deliveryDistanceKm: distanceKm == null ? null : Math.round(distanceKm * 100) / 100,
@@ -340,6 +345,7 @@ const updateOrderStatus = async (req, res) => {
         if (order.status === 'cancelled') await orderService.returnStock(order);
 
         res.json(order);
+        if (!order.whatsappUpdates) return;
 
         // Fire-and-forget: notifications, invoice, and WhatsApp messages (non-blocking)
         try {
@@ -416,6 +422,7 @@ const bulkUpdateOrderStatus = async (req, res) => {
 };
 
 const trySendStatusNotification = async (order, status) => {
+    if (!order.whatsappUpdates) return;
     try {
         const config = await getTenantConfig(order.tenantId || (await Branch.findByPk(order.branchId))?.tenantId);
         const statusLabel = status.charAt(0).toUpperCase() + status.slice(1);

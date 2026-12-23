@@ -3,15 +3,16 @@ import { Minus, PackageOpen, Plus, Scale, X } from 'lucide-react';
 import { formatGrams, itemGrams, kgToGrams, lineAmount, weighedAmount } from '../weightSale';
 
 /**
- * One product in the manual order's grid. Every product sells by the piece; one with a price per kg can
- * also be weighed, and each weighing becomes its own line on the order.
+ * One product in the manual order's grid. Online products sell by the piece, and also by weight if they
+ * have a price per kg; offline ones sell by weight only, and each weighing becomes its own line on the order.
  *
  * @param pack        The order line for pieces of this product, if any
  * @param weighings   The weighed lines of this product
  */
 export default function ManualOrderProductCard({ product, pack, weighings, onAddPiece, onChangeQty, onAddWeight, onRemove }) {
     const byWeight = product.pricePerKg != null;
-    const packsSoldOut = product.stock != null && product.stock <= 0;
+    const weightOnly = product.isOffline;
+    const packsSoldOut = weightOnly || (product.stock != null && product.stock <= 0);
     const tracked = product.looseStockGrams != null;
     const looseLeft = tracked ? product.looseStockGrams - weighings.reduce((sum, w) => sum + itemGrams(w), 0) : Infinity;
     const looseSoldOut = tracked && product.looseStockGrams <= 0;
@@ -51,7 +52,7 @@ export default function ManualOrderProductCard({ product, pack, weighings, onAdd
                         <PackageOpen size={36} style={{ opacity: 0.4 }} />
                     </div>
                 )}
-                {(soldOut || packsSoldOut) && (
+                {(soldOut || (packsSoldOut && !weightOnly)) && (
                     <span style={{ position: 'absolute', top: '8px', left: '8px', background: '#fee2e2', color: '#991b1b', fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '999px' }}>
                         {soldOut ? 'Out of stock' : 'No packs left'}
                     </span>
@@ -60,12 +61,12 @@ export default function ManualOrderProductCard({ product, pack, weighings, onAdd
             <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: '14px', lineHeight: 1.3 }}>{product.name}</div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 800 }}>₹{product.price}</span>
-                    {product.mrp > product.price && <span style={{ fontSize: '12px', color: 'var(--text-muted)', textDecoration: 'line-through' }}>₹{product.mrp}</span>}
-                    {byWeight && <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>₹{product.pricePerKg}/kg loose</span>}
+                    <span style={{ fontWeight: 800 }}>{weightOnly ? `₹${product.pricePerKg}/kg` : `₹${product.price}`}</span>
+                    {!weightOnly && product.mrp > product.price && <span style={{ fontSize: '12px', color: 'var(--text-muted)', textDecoration: 'line-through' }}>₹{product.mrp}</span>}
+                    {byWeight && !weightOnly && <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>₹{product.pricePerKg}/kg loose</span>}
                 </div>
                 <div style={{ marginTop: 'auto', paddingTop: '4px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {byWeight && (
+                    {byWeight && !weightOnly && (
                         <div style={{ display: 'flex', gap: '4px', padding: '3px', borderRadius: '10px', background: 'var(--bg-app)' }}>
                             {modeButton('piece', 'Piece', pack?.quantity)}
                             {modeButton('weight', 'Weight', weighings.length)}

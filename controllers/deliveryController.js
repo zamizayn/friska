@@ -164,7 +164,7 @@ const updateOrderStatus = async (req, res) => {
         }
 
         // Notify customer when picked up
-        if (status === 'picked_up') {
+        if (status === 'picked_up' && order.whatsappUpdates) {
             sendDeliveryUpdate(order).catch(e =>
                 console.error('Delivery update error:', e.message)
             );

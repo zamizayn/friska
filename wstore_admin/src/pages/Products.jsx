@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Edit2, Trash2, Plus, Type, IndianRupee, AlignLeft, Image as ImageIcon, ListFilter, Fingerprint, Search, RotateCcw, X, Upload, FileDown, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Edit2, Trash2, Plus, Type, IndianRupee, AlignLeft, Image as ImageIcon, ListFilter, Fingerprint, Search, RotateCcw, X, Upload, FileDown, AlertCircle, CheckCircle2, Globe, Store, Layers } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
-import { gramsToKgInput } from '../weightSale';
+import { formatGrams, gramsToKgInput } from '../weightSale';
+
+// Where a product is sold. It isn't stored by name: offline is a flag on the product, and an online
+// product with a price per kg is sold both ways.
+const SOLD_IN = [
+    { value: 'online', label: 'Online', icon: Globe, hint: 'Customers order it by the piece from the web catalog and WhatsApp.' },
+    { value: 'offline', label: 'Offline', icon: Store, hint: 'Sold by weight in manual orders only. Customers do not see it in the web catalog or WhatsApp.' },
+    { value: 'both', label: 'Both', icon: Layers, hint: 'Customers order it by the piece online, and you can also sell it by weight in manual orders.' }
+];
+const soldInOf = (product) => product.isOffline ? 'offline' : product.pricePerKg != null ? 'both' : 'online';
 
 export default function Products() {
     const [products, setProducts] = useState([]);
@@ -12,7 +21,7 @@ export default function Products() {
     const [tenants, setTenants] = useState([]);
     const [selectedTenant, setSelectedTenant] = useState('');
     const [modalOpen, setModalOpen] = useState(false);
-    const [formData, setFormData] = useState({ id: null, name: '', price: '', mrp: '', categoryId: '', description: '', image: '', stock: 50, retailerId: '', priority: '', pricePerKg: '', looseStockKg: '' });
+    const [formData, setFormData] = useState({ id: null, name: '', price: '', mrp: '', categoryId: '', description: '', image: '', stock: 50, retailerId: '', priority: '', pricePerKg: '', looseStockKg: '', soldIn: 'online' });
     const [imagePreview, setImagePreview] = useState(null);
     const [selectedFile, setSelectedFile] = useState(null);
     const [suggestions, setSuggestions] = useState([]);
@@ -82,7 +91,7 @@ export default function Products() {
             return;
         }
         const branchId = localStorage.getItem('selectedBranchId') || '';
-        let url = `${API_ENDPOINTS.PRODUCTS}/basic?search=${query}&branchId=${branchId}`;
+        let url = `${API_ENDPOINTS.PRODUCTS}/basic?search=${query}&branchId=${branchId}&includeOffline=true`;
         if (isAdmin && selectedTenant) url += `&tenantId=${selectedTenant}`;
 
         try {
@@ -136,12 +145,17 @@ export default function Products() {
             Object.keys(formData).forEach(key => {
                 // Loose stock is sent only when it was changed here, so saving a product doesn't undo
                 // weighed sales made while the form was open
-                if (key === 'looseStockGrams') return;
+                if (key === 'looseStockGrams' || key === 'soldIn' || key === 'isOffline') return;
+                if (formData.soldIn === 'online' && (key === 'pricePerKg' || key === 'looseStockKg')) return;
                 if (key === 'looseStockKg' && formData.id && formData.looseStockKg === gramsToKgInput(formData.looseStockGrams)) return;
                 if (key !== 'image' && formData[key] !== null) {
                     data.append(key, formData[key]);
                 }
             });
+
+            data.append('isOffline', formData.soldIn === 'offline');
+            // Online means by the piece only
+            if (formData.soldIn === 'online') data.append('pricePerKg', '');
 
             if (selectedFile) {
                 data.append('image', selectedFile);
@@ -202,12 +216,12 @@ export default function Products() {
 
     const openModal = (item = null) => {
         if (item) {
-            setFormData({ ...item, pricePerKg: item.pricePerKg ?? '', looseStockKg: gramsToKgInput(item.looseStockGrams) });
+            setFormData({ ...item, soldIn: soldInOf(item), pricePerKg: item.pricePerKg ?? '', looseStockKg: gramsToKgInput(item.looseStockGrams) });
             setImagePreview(item.image);
             setSelectedFile(null);
             fetchMetaStatus(item.id);
         } else {
-            setFormData({ id: null, name: '', price: '', mrp: '', categoryId: categories[0]?.id || '', description: '', image: '', stock: 50, retailerId: '', priority: '', pricePerKg: '', looseStockKg: '' });
+            setFormData({ id: null, name: '', price: '', mrp: '', categoryId: categories[0]?.id || '', description: '', image: '', stock: 50, retailerId: '', priority: '', pricePerKg: '', looseStockKg: '', soldIn: 'online' });
             setImagePreview(null);
             setSelectedFile(null);
             setMetaStatus(null);
@@ -381,7 +395,7 @@ export default function Products() {
                                             }}
                                         >
                                             <div style={{ fontWeight: 600 }}>{s.name}</div>
-                                            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Stock: {s.stock} | ₹{s.price}</div>
+                                            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{s.isOffline ? `Offline | ₹${s.pricePerKg}/kg` : `Stock: ${s.stock} | ₹${s.price}`}</div>
                                         </div>
                                     ))}
                                 </div>
@@ -472,23 +486,23 @@ export default function Products() {
                                     />
                                 </td>
                                 <td>
-                                    <div style={{ fontWeight: 700, fontSize: '15px' }}>{prod.name}</div>
+                                    <div style={{ fontWeight: 700, fontSize: '15px' }}>{prod.name} {prod.isOffline && <span className="status-pill" style={{ background: '#f1f5f9', color: '#475569', fontSize: '11px' }}>Offline</span>}</div>
                                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>ID: #{prod.id}</div>
                                 </td>
                                 <td>
                                     <span style={{ fontSize: '13px', fontWeight: 500 }}>{prod.category?.name || 'Uncategorized'}</span>
                                 </td>
                                 <td>
-                                    <div className={`status-pill ${prod.stock === 0 ? 'danger' : prod.stock <= 10 ? 'warning' : 'success'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    {prod.isOffline ? <span style={{ fontSize: '13px', fontWeight: 600, color: prod.looseStockGrams === 0 ? 'var(--danger)' : 'var(--text-muted)' }}>{prod.looseStockGrams == null ? 'Not tracked' : `${formatGrams(prod.looseStockGrams)} loose`}</span> : <div className={`status-pill ${prod.stock === 0 ? 'danger' : prod.stock <= 10 ? 'warning' : 'success'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                                         <span style={{ fontWeight: 700 }}>{prod.stock}</span> units
-                                    </div>
+                                    </div>}
                                 </td>
                                 <td>
                                     <span style={{ fontWeight: 600, color: 'var(--accent)' }}>{prod.priority || 0}</span>
                                 </td>
                                 <td>
-                                    <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--accent)' }}>₹{prod.price}</div>
-                                    {prod.pricePerKg != null && <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>₹{prod.pricePerKg}/kg loose</div>}
+                                    <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--accent)' }}>{prod.isOffline ? `₹${prod.pricePerKg}/kg` : `₹${prod.price}`}</div>
+                                    {!prod.isOffline && prod.pricePerKg != null && <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>₹{prod.pricePerKg}/kg loose</div>}
                                 </td>
                                 <td>
                                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
@@ -542,6 +556,23 @@ export default function Products() {
                             </div>
                         </div>
                         <form onSubmit={handleSubmit}>
+                            <div className="input-group">
+                                <label>Where is it sold?</label>
+                                <div style={{ display: 'flex', gap: '8px' }}>
+                                    {SOLD_IN.map(({ value, label, icon: Icon }) => {
+                                        const active = formData.soldIn === value;
+                                        return (
+                                            <button key={value} type="button" aria-pressed={active} onClick={() => setFormData({ ...formData, soldIn: value })} style={{
+                                                flex: 1, padding: '12px', borderRadius: '10px', cursor: 'pointer', fontWeight: 700, fontSize: '14px',
+                                                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                                                border: `2px solid ${active ? 'var(--accent)' : 'var(--border-color)'}`,
+                                                background: active ? 'var(--accent-light)' : 'white', color: active ? 'var(--accent)' : 'var(--text-main)'
+                                            }}><Icon size={16} /> {label}</button>
+                                        );
+                                    })}
+                                </div>
+                                <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>{SOLD_IN.find(s => s.value === formData.soldIn).hint}</p>
+                            </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
                                 <div className="input-group">
                                     <label>Product Name</label>
@@ -554,28 +585,36 @@ export default function Products() {
                                         {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                                     </select>
                                 </div>
-                                <div className="input-group">
-                                    <label>Price (INR)</label>
-                                    <input type="number" placeholder="0.00" value={formData.price} onChange={e => setFormData({ ...formData, price: e.target.value })} onWheel={e => e.target.blur()} required />
-                                </div>
-                                <div className="input-group">
-                                    <label>MRP (INR)</label>
-                                    <input type="number" placeholder="0.00" value={formData.mrp ?? ''} onChange={e => setFormData({ ...formData, mrp: e.target.value })} onWheel={e => e.target.blur()} />
-                                </div>
-                                <div className="input-group">
-                                    <label>Initial Stock Level</label>
-                                    <input type="number" value={formData.stock} onChange={e => setFormData({ ...formData, stock: e.target.value })} onWheel={e => e.target.blur()} required />
-                                </div>
-                                <div className="input-group">
-                                    <label>Price per kg (INR, optional)</label>
-                                    <input type="number" min="0.01" step="0.01" placeholder="Not sold by weight" value={formData.pricePerKg} onChange={e => setFormData({ ...formData, pricePerKg: e.target.value })} onWheel={e => e.target.blur()} />
-                                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>For weighing in manual orders. Online customers don't see it.</p>
-                                </div>
-                                <div className="input-group">
-                                    <label>Loose stock (kg, optional)</label>
-                                    <input type="number" min="0" step="0.001" placeholder="Not tracked" value={formData.looseStockKg} onChange={e => setFormData({ ...formData, looseStockKg: e.target.value })} onWheel={e => e.target.blur()} />
-                                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>Separate from the stock level above, which is for packs.</p>
-                                </div>
+                                {formData.soldIn !== 'offline' && (
+                                    <>
+                                    <div className="input-group">
+                                        <label>Price (INR)</label>
+                                        <input type="number" placeholder="0.00" value={formData.price} onChange={e => setFormData({ ...formData, price: e.target.value })} onWheel={e => e.target.blur()} required />
+                                    </div>
+                                    <div className="input-group">
+                                        <label>MRP (INR)</label>
+                                        <input type="number" placeholder="0.00" value={formData.mrp ?? ''} onChange={e => setFormData({ ...formData, mrp: e.target.value })} onWheel={e => e.target.blur()} />
+                                    </div>
+                                    <div className="input-group">
+                                        <label>Initial Stock Level</label>
+                                        <input type="number" value={formData.stock} onChange={e => setFormData({ ...formData, stock: e.target.value })} onWheel={e => e.target.blur()} required />
+                                    </div>
+                                    </>
+                                )}
+                                {formData.soldIn !== 'online' && (
+                                    <>
+                                    <div className="input-group">
+                                        <label>Price per kg (INR)</label>
+                                        <input type="number" min="0.01" step="0.01" placeholder="Offline price per kg" value={formData.pricePerKg} onChange={e => setFormData({ ...formData, pricePerKg: e.target.value })} onWheel={e => e.target.blur()} required />
+                                        <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>For weighing in manual orders. Online customers don't see it.</p>
+                                    </div>
+                                    <div className="input-group">
+                                        <label>Loose stock (kg, optional)</label>
+                                        <input type="number" min="0" step="0.001" placeholder="Not tracked" value={formData.looseStockKg} onChange={e => setFormData({ ...formData, looseStockKg: e.target.value })} onWheel={e => e.target.blur()} />
+                                        <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>{formData.soldIn === 'both' ? 'Separate from the stock level above, which is for packs.' : 'Goes down with every weighed sale.'}</p>
+                                    </div>
+                                    </>
+                                )}
                             </div>
 
                             <div className="input-group">

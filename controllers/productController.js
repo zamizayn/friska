@@ -3,6 +3,7 @@ const { Op } = require('sequelize');
 const { getTenantConfig } = require('../utils/tenantHelpers');
 const { syncProductToMeta } = require('../services/whatsappService');
 const { parsePricePerKg, parseLooseStockKg, kgToGrams, formatGrams } = require('../utils/weightSale');
+const { applySaleChannel } = require('../utils/saleChannel');
 const fs = require('fs');
 const csv = require('csv-parser');
 
@@ -48,6 +49,8 @@ const getAllProducts = async (req, res) => {
             where.categoryId = categoryId;
         }
         if (stockStatus) {
+            // Stock status is about packs, which offline products don't have
+            where.isOffline = false;
             if (stockStatus === 'in_stock') {
                 where.stock = { [Op.gt]: 10 };
             } else if (stockStatus === 'low_stock') {
@@ -78,7 +81,7 @@ const getAllProducts = async (req, res) => {
 
 const getBasicProducts = async (req, res) => {
     try {
-        const { search, categoryId, branchId } = req.query;
+        const { search, categoryId, branchId, includeOffline } = req.query;
         const where = await req.getScope();
 
         // getScope only narrows to a branch for tenants; let a superadmin pick one too
@@ -91,10 +94,13 @@ const getBasicProducts = async (req, res) => {
             where.categoryId = categoryId;
         }
 
+        // Offline products have no price per piece, so only screens that can sell by weight ask for them
+        if (includeOffline !== 'true') where.isOffline = false;
+
         const products = await Product.findAll({
             where,
             // image, mrp and category let the admin pick products from a catalog-style grid
-            attributes: ['id', 'name', 'price', 'mrp', 'stock', 'image', 'categoryId', 'pricePerKg', 'looseStockGrams'],
+            attributes: ['id', 'name', 'price', 'mrp', 'stock', 'image', 'categoryId', 'pricePerKg', 'looseStockGrams', 'isOffline'],
             include: [{ model: Category, as: 'category', attributes: ['id', 'name'] }],
             order: [['name', 'ASC']],
             limit: 200
@@ -115,11 +121,11 @@ const createProduct = async (req, res) => {
     }
 
     if (data.price) data.price = parseFloat(data.price);
-    if (data.mrp !== undefined && data.mrp !== '') data.mrp = parseFloat(data.mrp);
+    if (data.mrp !== undefined) data.mrp = data.mrp === '' ? null : parseFloat(data.mrp);
     if (data.stock) data.stock = parseInt(data.stock);
     if (data.priority !== undefined) data.priority = parseInt(data.priority) || 0;
-    const weightError = readWeightFields(data);
-    if (weightError) return res.status(400).json({ error: weightError });
+    const fieldError = readWeightFields(data) || applySaleChannel(data);
+    if (fieldError) return res.status(400).json({ error: fieldError });
 
     if (!data.retailerId) {
         data.retailerId = `wstore_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -132,7 +138,7 @@ const createProduct = async (req, res) => {
         try {
             const tenantId = req.user.tenantId || (await Branch.findByPk(item.branchId))?.tenantId;
             const config = await getTenantConfig(tenantId);
-            if (config.catalogId) {
+            if (config.catalogId && !item.isOffline) {
                 await syncProductToMeta(item, config);
             }
         } catch (syncError) {
@@ -156,10 +162,10 @@ const updateProduct = async (req, res) => {
         }
 
         if (data.price) data.price = parseFloat(data.price);
-        if (data.mrp !== undefined && data.mrp !== '') data.mrp = parseFloat(data.mrp);
+        if (data.mrp !== undefined) data.mrp = data.mrp === '' ? null : parseFloat(data.mrp);
         if (data.stock !== undefined) data.stock = parseInt(data.stock);
-        const weightError = readWeightFields(data);
-        if (weightError) return res.status(400).json({ error: weightError });
+        const fieldError = readWeightFields(data) || applySaleChannel(data, item);
+        if (fieldError) return res.status(400).json({ error: fieldError });
 
         if (data.priority !== undefined) {
             const newPriority = parseInt(data.priority) || 0;
@@ -191,13 +197,15 @@ const updateProduct = async (req, res) => {
             data.priority = newPriority;
         }
 
+        const wasOffline = item.isOffline;
         await item.update(data);
 
         // Auto-sync update to Meta Catalog
         try {
             const tenantId = req.user.tenantId || (await Branch.findByPk(item.branchId))?.tenantId;
             const config = await getTenantConfig(tenantId);
-            if (config.catalogId) {
+            // A product that has just gone offline is synced once more, as out of stock
+            if (config.catalogId && !(wasOffline && item.isOffline)) {
                 await syncProductToMeta(item, config);
             }
         } catch (syncError) {

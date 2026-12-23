@@ -70,7 +70,7 @@ export default function ProductSales() {
 
     const fetchProductsForFilter = async () => {
         try {
-            let url = `${API_ENDPOINTS.PRODUCTS_BASIC}?`;
+            let url = `${API_ENDPOINTS.PRODUCTS_BASIC}?includeOffline=true&`;
             if (selectedTenantId) url += `tenantId=${selectedTenantId}&`;
             if (selectedBranchId) url += `branchId=${selectedBranchId}&`;
             const res = await fetch(url, { headers: getHeaders() });

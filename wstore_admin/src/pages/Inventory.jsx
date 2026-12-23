@@ -40,7 +40,7 @@ export default function Inventory() {
         setSelectedProduct(product);
         setAdjustmentType('add');
         setAdjustmentAmount('');
-        setStockKind('packs');
+        setStockKind(product.isOffline ? 'loose' : 'packs');
         setModalOpen(true);
     };
 
@@ -92,8 +92,10 @@ export default function Inventory() {
         fetchInventory(pagination.page);
     };
 
+    // Offline products have no packs, only loose stock
+    const isLow = (p) => p.isOffline ? p.looseStockGrams === 0 : p.stock <= 10;
     const filteredProducts = lowStockOnly
-        ? products.filter(p => p.stock <= 10)
+        ? products.filter(isLow)
         : products;
 
     return (
@@ -133,7 +135,7 @@ export default function Inventory() {
                     </div>
                     <div>
                         <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px' }}>Low Stock Alert</p>
-                        <h3 style={{ fontSize: '24px', margin: 0 }}>{products.filter(p => p.stock <= 10).length}</h3>
+                        <h3 style={{ fontSize: '24px', margin: 0 }}>{products.filter(isLow).length}</h3>
                     </div>
                 </div>
             </div>
@@ -166,18 +168,19 @@ export default function Inventory() {
                                 </td>
                                 <td>{prod.category?.name || 'Uncategorized'}</td>
                                 <td>
-                                    {prod.stock === 0 ? (
+                                    {(prod.isOffline ? prod.looseStockGrams === 0 : prod.stock === 0) ? (
                                         <span className="status-pill warning" style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}>Out of Stock</span>
-                                    ) : prod.stock <= 10 ? (
+                                    ) : isLow(prod) ? (
                                         <span className="status-pill warning">Low Stock</span>
                                     ) : (
                                         <span className="status-pill success">In Stock</span>
                                     )}
                                 </td>
                                 <td>
-                                    <span style={{ fontSize: '16px', fontWeight: 800, color: prod.stock <= 10 ? '#ef4444' : 'var(--text-main)' }}>
+                                    {!prod.isOffline && <span style={{ fontSize: '16px', fontWeight: 800, color: prod.stock <= 10 ? '#ef4444' : 'var(--text-main)' }}>
                                         {prod.stock}
-                                    </span>
+                                    </span>}
+                                    {prod.isOffline && prod.looseStockGrams == null && <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Not tracked</span>}
                                     {prod.looseStockGrams != null && (
                                         <div style={{ fontSize: '12px', fontWeight: 600, color: prod.looseStockGrams === 0 ? '#ef4444' : 'var(--text-muted)' }}>{formatGrams(prod.looseStockGrams)} loose</div>
                                     )}
@@ -231,7 +234,7 @@ export default function Inventory() {
                             </p>
                         </div>
 
-                        {(selectedProduct.pricePerKg != null || selectedProduct.looseStockGrams != null) && (
+                        {!selectedProduct.isOffline && (selectedProduct.pricePerKg != null || selectedProduct.looseStockGrams != null) && (
                             <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
                                 {[['packs', 'Packs'], ['loose', 'Loose (kg)']].map(([kind, label]) => (
                                     <button key={kind} type="button" onClick={() => { setStockKind(kind); setAdjustmentAmount(''); }}

@@ -176,7 +176,7 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
             const sourceBoxH = 30;
             [
                 { label: 'Online Orders Received', value: summary.onlineReceived ?? 0, color: '#1d4ed8', bg: '#eff6ff' },
-                { label: 'Manual Orders Received', value: summary.manualReceived ?? 0, color: '#c2410c', bg: '#fff7ed' }
+                { label: 'Manual & Counter Received', value: summary.manualReceived ?? 0, color: '#c2410c', bg: '#fff7ed' }
             ].forEach((item, i) => {
                 const x = startX + i * (sourceBoxW + boxGap);
                 const value = `Rs. ${item.value.toLocaleString('en-IN')}`;

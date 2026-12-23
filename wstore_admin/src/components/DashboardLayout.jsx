@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Tags, ShoppingBag, ShoppingCart, Users, LogOut, Hexagon, MapPin, Building2, ChevronDown, Boxes, LifeBuoy, Search, Bell, Settings, CreditCard, TrendingUp, ArrowRight, X, Menu, MessageSquare, Lock, Bike, Image, Truck, Map as MapIcon } from 'lucide-react';
+import { LayoutDashboard, Tags, Scale, ShoppingBag, ShoppingCart, Users, LogOut, Hexagon, MapPin, Building2, ChevronDown, Boxes, LifeBuoy, Search, Bell, Settings, CreditCard, TrendingUp, ArrowRight, X, Menu, MessageSquare, Lock, Bike, Image, Truck, Map as MapIcon } from 'lucide-react';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import { requestNotificationPermission, onForegroundMessage } from '../firebase';
 import logo from '../assets/logo.png';
@@ -10,6 +10,7 @@ const ALL_PAGES = [
     { label: 'Live Activity', path: '/admin/activity', icon: TrendingUp, keywords: ['activity', 'live', 'feed', 'customer actions', 'logs'], roles: ['superadmin', 'tenant', 'branch'] },
     { label: 'Tenants', path: '/admin/tenants', icon: Building2, keywords: ['tenant', 'business', 'accounts'], roles: ['superadmin'] },
     { label: 'Orders', path: '/admin/orders', icon: ShoppingCart, keywords: ['order', 'sales', 'transactions', 'purchase'], roles: ['superadmin', 'tenant', 'branch'] },
+    { label: 'Counter Sale', path: '/admin/counter-sale', icon: Scale, keywords: ['counter', 'till', 'pos', 'weight', 'walk-in', 'shop'], roles: ['superadmin', 'tenant', 'branch'] },
     { label: 'Products', path: '/admin/products', icon: ShoppingBag, keywords: ['product', 'item', 'catalog', 'goods'], roles: ['superadmin', 'tenant', 'branch'] },
     { label: 'Product Sales', path: '/admin/product-sales', icon: TrendingUp, keywords: ['sales', 'analytics', 'revenue', 'performance', 'stats'], roles: ['superadmin', 'tenant', 'branch'] },
     { label: 'Categories', path: '/admin/categories', icon: Tags, keywords: ['category', 'group', 'tag', 'organize'], roles: ['superadmin', 'tenant', 'branch'] },

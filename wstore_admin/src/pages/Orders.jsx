@@ -1,11 +1,11 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PackageOpen, Plus, User, MapPin, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Tag, StickyNote, Globe, ClipboardList, Store, Banknote, Smartphone } from 'lucide-react';
+import { PackageOpen, Plus, User, MapPin, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Tag, Scale, StickyNote, Globe, ClipboardList, Store, Banknote, Smartphone } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import CustomerNoteModal from '../components/CustomerNoteModal';
 import ManualOrderItemRow from '../components/ManualOrderItemRow';
 import ManualOrderProductCard from '../components/ManualOrderProductCard';
-import { isWeighed, itemGrams, lineAmount, quantityLabel } from '../weightSale';
+import { isWeighed, lineAmount, quantityLabel } from '../weightSale';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -46,19 +46,22 @@ const parseCatalogDescription = (description) => {
     return items;
 };
 
-const pieceKey = (productId) => `piece-${productId}`;
+// Where an order came from. Online = placed on WhatsApp or the web catalog; the other two are made in the admin.
+const ORDER_SOURCES = {
+    online: { label: 'Online Order', background: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
+    manual: { label: 'Manual Order', background: '#fff7ed', color: '#c2410c', border: '#fed7aa' },
+    counter: { label: 'Counter Sale', background: '#f5f3ff', color: '#6d28d9', border: '#ddd6fe' }
+};
 
-// Online = placed on WhatsApp or the web catalog; Manual = made in the admin
 function OrderSourceTag({ source }) {
-    const manual = source === 'manual';
+    const { label, background, color, border } = ORDER_SOURCES[source] || ORDER_SOURCES.online;
     return (
         <span style={{
             display: 'inline-block', marginTop: '4px', padding: '2px 8px', borderRadius: '999px',
             fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.3px',
-            background: manual ? '#fff7ed' : '#eff6ff', color: manual ? '#c2410c' : '#1d4ed8',
-            border: `1px solid ${manual ? '#fed7aa' : '#bfdbfe'}`
+            background, color, border: `1px solid ${border}`
         }}>
-            {manual ? 'Manual Order' : 'Online Order'}
+            {label}
         </span>
     );
 }
@@ -117,7 +120,6 @@ export default function Orders() {
     const [customerSearchResults, setCustomerSearchResults] = useState([]);
     const [customerSearchOpen, setCustomerSearchOpen] = useState(false);
     const searchTimeoutRef = useRef(null);
-    const weighingCount = useRef(0);
     const [placingOrder, setPlacingOrder] = useState(false);
     const role = localStorage.getItem('adminRole');
     const [branches, setBranches] = useState([]);
@@ -190,7 +192,7 @@ export default function Orders() {
     const fetchProducts = async (branchId) => {
         setProductsLoading(true);
         try {
-            const res = await fetch(`${API_ENDPOINTS.PRODUCTS_BASIC}?includeOffline=true&branchId=${branchId || ''}`, { headers: getHeaders() });
+            const res = await fetch(`${API_ENDPOINTS.PRODUCTS_BASIC}?branchId=${branchId || ''}`, { headers: getHeaders() });
             const result = res.ok ? await res.json() : [];
             setProducts(Array.isArray(result) ? result : []);
         } catch {
@@ -408,72 +410,38 @@ export default function Orders() {
         fetchOrders(pagination.page);
     };
 
-    // Lines are found by key: a product can be on the order once by the piece and several times by weight
-    const pieceLine = (prod) => ({
-        key: pieceKey(prod.id),
-        id: prod.id,
-        name: prod.name,
-        price: prod.price,
-        quantity: 1,
-        categoryName: prod.category?.name || 'Uncategorized',
-        image: prod.image || null,
-        stock: prod.stock ?? null
-    });
-
-    const weighedLine = (prod, grams) => {
-        weighingCount.current += 1;
-        return {
-            key: `weight-${weighingCount.current}`,
-            id: prod.id,
-            name: prod.name,
-            unit: 'kg',
-            price: prod.pricePerKg,
-            quantity: grams / 1000,
-            categoryName: prod.category?.name || 'Uncategorized',
-            image: prod.image || null
-        };
+    const addItem = (prod) => {
+        if (prod.stock != null && prod.stock <= 0) return;
+        setFormData(prev => ({
+            ...prev,
+            items: [...prev.items, {
+                id: prod.id,
+                name: prod.name,
+                price: prod.price,
+                quantity: 1,
+                categoryName: prod.category?.name || 'Uncategorized',
+                image: prod.image || null,
+                stock: prod.stock ?? null
+            }]
+        }));
     };
 
-    const addItem = (productId) => {
-        const prod = products.find(p => p.id === productId);
-        if (!prod || (prod.stock != null && prod.stock <= 0)) return;
-        setFormData(prev => ({ ...prev, items: [...prev.items, pieceLine(prod)] }));
-    };
-
-    // Each weighing is its own line, so the invoice matches the scale readings
-    const addWeighing = (prod, grams) => {
-        const line = weighedLine(prod, grams);
-        setFormData(prev => ({ ...prev, items: [...prev.items, line] }));
-    };
-
-    const replaceLine = (key, line) => {
-        setFormData(prev => ({ ...prev, items: prev.items.map(item => item.key === key ? line : item) }));
-    };
-
-    // Switching a line on the customer details step. The weight starts empty (0) and must be typed there.
-    const sellByWeight = (key, prod) => replaceLine(key, weighedLine(prod, 0));
-    const sellByPiece = (key, prod) => replaceLine(key, pieceLine(prod));
-
-    const setLineWeight = (key, grams) => {
-        setFormData(prev => ({ ...prev, items: prev.items.map(item => item.key === key ? { ...item, quantity: grams / 1000 } : item) }));
-    };
-
-    const updateQty = (key, delta) => {
+    const updateQty = (id, delta) => {
         setFormData(prev => ({
             ...prev,
             items: prev.items.map(item => {
-                if (item.key !== key) return item;
+                if (item.id !== id) return item;
                 const max = item.stock != null ? item.stock : Infinity;
                 return { ...item, quantity: Math.min(max, Math.max(1, item.quantity + delta)) };
             })
         }));
     };
 
-    const removeItem = (key) => {
-        setFormData(prev => ({ ...prev, items: prev.items.filter(item => item.key !== key) }));
+    const removeItem = (id) => {
+        setFormData(prev => ({ ...prev, items: prev.items.filter(item => item.id !== id) }));
     };
 
-    const calculateTotal = () => formData.items.reduce((sum, item) => sum + lineAmount(item), 0);
+    const calculateTotal = () => formData.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
     const canPickBranch = role === 'superadmin' || role === 'tenant';
     // Shown unless there is exactly one branch to use (or it is a branch login, which has its own)
@@ -555,8 +523,6 @@ export default function Orders() {
         e.preventDefault();
         if (placingOrder) return;
         if (formData.items.length === 0) return alert('Please add at least one product');
-        const unweighed = formData.items.find(i => isWeighed(i) && !itemGrams(i));
-        if (unweighed) return alert(`Type the weight of ${unweighed.name} in kg, like 1.340`);
 
         const subtotal = calculateTotal();
         const discountAmount = parseFloat(formData.discountAmount) || 0;
@@ -568,8 +534,8 @@ export default function Orders() {
                 headers: getHeaders(),
                 body: JSON.stringify({
                     ...formData,
-                    // key, image and stock are only used by the product picker
-                    items: formData.items.map(({ key: _key, image: _image, stock: _stock, ...item }) => item),
+                    // image and stock are only used by the product picker
+                    items: formData.items.map(({ image: _image, stock: _stock, ...item }) => item),
                     discountAmount, subtotalBeforeTax: subtotal, total,
                     // blank = let the server apply the branch's automatic fee
                     deliveryFee: pickup || deliveryFeeInput === '' ? undefined : (parseFloat(deliveryFeeInput) || 0)
@@ -676,8 +642,11 @@ export default function Orders() {
                     <button className="btn-outline" onClick={handleExportPdf}>
                         <FileText size={18} /> Export PDF
                     </button>
-                    <button className="btn-primary" onClick={openManualOrder}>
+                    <button className="btn-outline" onClick={openManualOrder}>
                         <Plus size={18} /> Manual Order
+                    </button>
+                    <button className="btn-primary" onClick={() => navigate('/admin/counter-sale')}>
+                        <Scale size={18} /> Counter Sale
                     </button>
                 </div>
             </header>
@@ -750,7 +719,7 @@ export default function Orders() {
                         <ClipboardList size={24} />
                     </div>
                     <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Manual Orders Received</p>
+                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Manual & Counter Received</p>
                         <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{(summary.collectedManual || 0).toLocaleString()}</h2>
                     </div>
                 </div>
@@ -851,11 +820,11 @@ export default function Orders() {
                                 <td>
                                     <div style={{ fontWeight: 700 }}>#{order.id}</div>
                                     <OrderSourceTag source={order.source} />
-                                    {isPickup(order) && <div><PickupTag /></div>}
+                                    {isPickup(order) && order.source !== 'counter' && <div><PickupTag /></div>}
                                 </td>
                                 <td>
                                     <div style={{ fontWeight: 700, fontSize: '15px' }}>
-                                        {order.customer?.name || 'Guest Customer'}
+                                        {order.customer?.name || (order.customerPhone ? 'Guest Customer' : 'Walk-in customer')}
                                         {order.isNewCustomer && (
                                             <span style={{
                                                 backgroundColor: '#22c55e',
@@ -971,12 +940,15 @@ export default function Orders() {
                                         <button className="btn-outline" style={{ padding: '6px' }} onClick={() => { setViewingOrder(order); setViewModalOpen(true); }}>
                                             <Eye size={16} />
                                         </button>
+                                        {/* A walk-in customer has no phone number to look up or keep notes under */}
+                                        {order.customerPhone && (<>
                                         <button className="btn-outline" style={{ padding: '6px' }} onClick={() => fetchCustomerOrders(order)} title="View past orders">
                                             <ShoppingBag size={16} />
                                         </button>
                                         <button className="btn-outline" style={{ padding: '6px', ...(order.customerNote ? { background: '#fef9c3', color: '#854d0e' } : {}) }} onClick={() => setNoteOrder(order)} title={order.customerNote ? 'Edit customer note' : 'Add customer note'}>
                                             <StickyNote size={16} />
                                         </button>
+                                        </>)}
                                         {!isPickup(order) && (
                                             <button className="btn-outline" style={{ padding: '6px' }} onClick={() => {
                                                 setSelectedAddress(order.formattedAddress || order.address);
@@ -1061,8 +1033,7 @@ export default function Orders() {
                 const visibleProducts = products.filter(p =>
                     (productCategory === 'all' || String(p.categoryId) === productCategory) &&
                     (!query || (p.name || '').toLowerCase().includes(query)));
-                // A weighing counts as one item
-                const itemCount = formData.items.reduce((n, i) => n + (isWeighed(i) ? 1 : i.quantity), 0);
+                const itemCount = formData.items.reduce((n, i) => n + i.quantity, 0);
                 const chip = (active) => ({
                     padding: '6px 14px', borderRadius: '999px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
                     border: `1px solid ${active ? 'var(--accent)' : 'var(--border-color)'}`,
@@ -1110,9 +1081,8 @@ export default function Orders() {
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '16px' }}>
                                         {visibleProducts.map(prod => (
                                             <ManualOrderProductCard key={prod.id} product={prod}
-                                                pack={formData.items.find(i => i.key === pieceKey(prod.id))}
-                                                weighings={formData.items.filter(i => i.id === prod.id && isWeighed(i))}
-                                                onAddPiece={addItem} onChangeQty={updateQty} onAddWeight={addWeighing} onRemove={removeItem} />
+                                                line={formData.items.find(i => i.id === prod.id)}
+                                                onAdd={addItem} onChangeQty={updateQty} onRemove={removeItem} />
                                         ))}
                                     </div>
                                 )}
@@ -1335,16 +1305,8 @@ export default function Orders() {
                                     <div style={{ maxHeight: '300px', overflowY: 'auto', marginBottom: '24px' }}>
                                         {formData.items.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>No items selected. Go back to choose products.</p>}
                                         {formData.items.map(item => (
-                                            <ManualOrderItemRow key={item.key} item={item} product={products.find(p => p.id === item.id)}
-                                                otherGrams={formData.items.reduce((sum, i) => sum + (i.id === item.id && i.key !== item.key && isWeighed(i) ? itemGrams(i) : 0), 0)}
-                                                canBePiece={!formData.items.some(i => i.key === pieceKey(item.id))}
-                                                onChangeQty={updateQty} onSetWeight={setLineWeight} onSellByWeight={sellByWeight} onSellByPiece={sellByPiece} onRemove={removeItem} />
+                                            <ManualOrderItemRow key={item.id} item={item} onChangeQty={updateQty} onRemove={removeItem} />
                                         ))}
-                                        {products.length > 0 && formData.items.some(i => !isWeighed(i) && products.find(p => p.id === i.id)?.pricePerKg == null) && (
-                                            <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-                                                To type a weight for an item, first set it to Both or Offline in Products for this branch, with a Price per kg.
-                                            </p>
-                                        )}
                                     </div>
                                     <div style={{ borderTop: '2px dashed var(--border-color)', paddingTop: '16px' }}>
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1483,7 +1445,7 @@ export default function Orders() {
                             <div>
                                 <h3 style={{ marginBottom: '4px' }}>Order Details</h3>
                                 <p style={{ fontSize: '13px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    Order ID: #{viewingOrder.id} <OrderSourceTag source={viewingOrder.source} /> {isPickup(viewingOrder) && <PickupTag />} {viewingOrder.whatsappUpdates === false && <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>· No WhatsApp messages</span>}
+                                    Order ID: #{viewingOrder.id} <OrderSourceTag source={viewingOrder.source} /> {isPickup(viewingOrder) && viewingOrder.source !== 'counter' && <PickupTag />} {viewingOrder.customerPhone && viewingOrder.whatsappUpdates === false && <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>· No WhatsApp messages</span>}
                                 </p>
                             </div>
                             <button className="btn-outline" style={{ border: 'none', padding: '4px' }} onClick={() => setViewModalOpen(false)}>✕</button>
@@ -1509,7 +1471,7 @@ export default function Orders() {
                                 </div>
                                 <button type="button" onClick={() => setNoteOrder(viewingOrder)} style={{ flexShrink: 0, background: 'none', border: 'none', color: '#854d0e', fontSize: '12px', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>Edit</button>
                             </div>
-                        ) : (
+                        ) : viewingOrder.customerPhone && (
                             <button type="button" className="btn-outline" onClick={() => setNoteOrder(viewingOrder)} style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '20px', padding: '6px 12px', fontSize: '13px' }}>
                                 <StickyNote size={14} /> Add customer note
                             </button>
@@ -1518,7 +1480,7 @@ export default function Orders() {
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '24px' }}>
                             <div>
                                 <h4 style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px' }}>Customer Info</h4>
-                                <p style={{ fontWeight: 700 }}>{viewingOrder.customer?.name || 'N/A'}</p>
+                                <p style={{ fontWeight: 700 }}>{viewingOrder.customer?.name || (viewingOrder.customerPhone ? 'N/A' : 'Walk-in customer')}</p>
                                 <p style={{ fontSize: '14px', color: 'var(--text-muted)' }}>{viewingOrder.customerPhone}</p>
                             </div>
                             <div>

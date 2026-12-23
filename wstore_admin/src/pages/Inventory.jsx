@@ -229,7 +229,7 @@ export default function Inventory() {
                             </div>
                             <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
                                 {stockKind === 'loose'
-                                    ? 'Offline stock is for weighed sales in manual orders. It never affects online orders.'
+                                    ? 'Offline stock is for weighed sales in Counter Sale. It never affects online orders.'
                                     : 'Stock updates are synced with your Meta Catalog automatically. This may take a few minutes.'}
                             </p>
                         </div>

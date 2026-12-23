@@ -9,8 +9,8 @@ import { formatGrams, gramsToKgInput } from '../weightSale';
 // product with a price per kg is sold both ways.
 const SOLD_IN = [
     { value: 'online', label: 'Online', icon: Globe, hint: 'Customers order it by the piece from the web catalog and WhatsApp.' },
-    { value: 'offline', label: 'Offline', icon: Store, hint: 'Sold by weight in manual orders only. Customers do not see it in the web catalog or WhatsApp.' },
-    { value: 'both', label: 'Both', icon: Layers, hint: 'Customers order it by the piece online, and you can also sell it by weight in manual orders.' }
+    { value: 'offline', label: 'Offline', icon: Store, hint: 'Sold by weight in Counter Sale only. Customers do not see it in the web catalog or WhatsApp.' },
+    { value: 'both', label: 'Both', icon: Layers, hint: 'Customers order it by the piece online, and you can also sell it by weight in Counter Sale.' }
 ];
 const soldInOf = (product) => product.isOffline ? 'offline' : product.pricePerKg != null ? 'both' : 'online';
 
@@ -606,7 +606,7 @@ export default function Products() {
                                     <div className="input-group">
                                         <label>Price per kg (INR)</label>
                                         <input type="number" min="0.01" step="0.01" placeholder="Offline price per kg" value={formData.pricePerKg} onChange={e => setFormData({ ...formData, pricePerKg: e.target.value })} onWheel={e => e.target.blur()} required />
-                                        <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>For weighing in manual orders. Online customers don't see it.</p>
+                                        <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>For weighing in Counter Sale. Online customers don't see it.</p>
                                     </div>
                                     <div className="input-group">
                                         <label>Offline stock (kg, optional)</label>

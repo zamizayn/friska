@@ -1,4 +1,4 @@
-// Selling by weight in manual orders. Same rules as utils/weightSale.js on the server, which prices the
+// Selling by weight at the counter. Same rules as utils/weightSale.js on the server, which prices the
 // order again when it is saved. A line with unit 'kg' is weighed: quantity in kg, price per kg.
 
 const MAX_GRAMS = 10000 * 1000;

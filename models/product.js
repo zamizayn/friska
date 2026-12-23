@@ -32,7 +32,7 @@ module.exports = (sequelize, DataTypes) => {
     image: DataTypes.TEXT,
     categoryId: DataTypes.INTEGER,
     stock: DataTypes.INTEGER,
-    // Selling by weight in manual orders: null price = sold by the piece only
+    // Selling by weight at the counter: null price = sold by the piece only
     pricePerKg: {
       type: DataTypes.FLOAT,
       allowNull: true,
@@ -44,7 +44,7 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: true,
       defaultValue: null
     },
-    // Sold only in the store, by weight, in manual orders; hidden from the web catalog and WhatsApp
+    // Sold only in the store, by weight, in Counter Sale; hidden from the web catalog and WhatsApp
     isOffline: {
       type: DataTypes.BOOLEAN,
       allowNull: false,

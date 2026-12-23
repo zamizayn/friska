@@ -1,7 +1,7 @@
 /**
  * Applies the Online / Offline choice to product data from an admin form, in place.
  *
- * An offline product is sold only by weight in manual orders, so it needs a price per kg and has no
+ * An offline product is sold only by weight in Counter Sale, so it needs a price per kg and has no
  * price, MRP or pack stock of its own. Whatever an existing product had is kept in the database, so
  * switching it back to online brings those values back.
  *

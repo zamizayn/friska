@@ -12,6 +12,8 @@ const { saveCustomer } = require('../services/customerRecord');
 const { isWeighed, priceWeighedItems, itemsSubtotal, WeightSaleError } = require('../utils/weightSale');
 const fs = require('fs');
 
+// Orders made in the admin: 'manual', or 'counter' for a sale at the shop counter
+const COUNTER_SOURCE = 'counter';
 const FULFILMENT_TYPES = ['delivery', 'pickup'];
 
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
@@ -68,6 +70,9 @@ const createOrder = async (req, res) => {
             return res.status(400).json({ error: `fulfilmentType must be one of: ${FULFILMENT_TYPES.join(', ')}` });
         }
         const pickup = fulfilmentType === 'pickup';
+        const counterSale = req.body.source === COUNTER_SOURCE;
+        // A walk-in customer at the counter doesn't have to give a phone number
+        const walkIn = counterSale && !req.body.customerPhone;
 
         let feeOverride = null;
         const override = req.body.deliveryFee;
@@ -116,9 +121,10 @@ const createOrder = async (req, res) => {
                 });
             const deliveryFee = feeOverride ?? autoFee;
 
-            const isNewCustomer = await saveCustomer({
+            const isNewCustomer = walkIn ? false : await saveCustomer({
                 phone: req.body.customerPhone,
-                name: req.body.customerName || ''
+                // The name is optional at the counter, and leaving it blank must not erase a saved one
+                name: req.body.customerName || (counterSale ? undefined : '')
             }, { transaction });
 
             const created = await Order.create({
@@ -126,10 +132,11 @@ const createOrder = async (req, res) => {
                 ...(req.user?.role === 'branch' ? { branchId: req.user.branchId } : {}),
                 ...weighed,
                 ...(pickup ? { address: null, formattedAddress: null, deliveryLatitude: null, deliveryLongitude: null } : {}),
-                source: 'manual',
+                ...(walkIn ? { customerPhone: null } : {}),
+                source: counterSale ? COUNTER_SOURCE : 'manual',
                 fulfilmentType,
                 stockReturned: false,
-                whatsappUpdates: req.body.whatsappUpdates !== false,
+                whatsappUpdates: !walkIn && req.body.whatsappUpdates !== false,
                 total: afterDiscount + deliveryFee,
                 deliveryFee,
                 deliveryDistanceKm: distanceKm == null ? null : Math.round(distanceKm * 100) / 100,
@@ -146,6 +153,9 @@ const createOrder = async (req, res) => {
         await orderService.handleOrderSuccess(order);
 
         res.status(201).json(order);
+
+        // A counter sale is already handed over, so its invoice goes out now instead of on a status change
+        if (counterSale && order.status === 'delivered') trySendStatusNotification(order, order.status);
     } catch (e) {
         res.status(e instanceof WeightSaleError ? e.status : 500).json({ error: e.message });
     }
@@ -215,7 +225,7 @@ const getAllOrders = async (req, res) => {
             collected: await Order.sum('total', { where: { ...where, paymentStatus: 'paid' } }) || 0,
             // The same amount received, split by where the order came from
             collectedOnline: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'online' } }) || 0,
-            collectedManual: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'manual' } }) || 0,
+            collectedManual: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: ['manual', COUNTER_SOURCE] } }) || 0,
             pendingCollection: await Order.sum('total', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' }, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
             // Same as the "Offer Applied" figure in the PDF export: cancelled orders only count when filtered for
             offerApplied: await Order.sum('discountAmount', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' } } }) || 0,
@@ -282,7 +292,7 @@ const exportOrdersPdf = async (req, res) => {
             balanceInHand: await Order.sum('total', { where: { ...where, paymentStatus: 'paid' } }) || 0,
             // Balance in hand split by where the order came from
             onlineReceived: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'online' } }) || 0,
-            manualReceived: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: 'manual' } }) || 0,
+            manualReceived: await Order.sum('total', { where: { ...where, paymentStatus: 'paid', source: ['manual', COUNTER_SOURCE] } }) || 0,
             pendingPayment: await Order.sum('total', { where: { ...where, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
             deliveryFees: await Order.sum('deliveryFee', { where }) || 0,
             ...await getPaymentSummary(Order, where)

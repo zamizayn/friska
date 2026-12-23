@@ -63,13 +63,13 @@ module.exports = (sequelize, DataTypes) => {
       defaultValue: 0
     },
     deliveryDistanceKm: DataTypes.FLOAT,
-    // 'online' (WhatsApp or the web catalog) or 'manual' (made in the admin)
+    // 'online' (WhatsApp or the web catalog), 'manual' (made in the admin) or 'counter' (sold at the shop counter)
     source: {
       type: DataTypes.STRING,
       allowNull: false,
       defaultValue: 'online'
     },
-    // 'delivery' or 'pickup' (collected at the store; manual orders only)
+    // 'delivery' or 'pickup' (collected at the store; manual and counter orders only)
     fulfilmentType: {
       type: DataTypes.STRING,
       allowNull: false,
@@ -81,7 +81,7 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
       defaultValue: false
     },
-    // false = no WhatsApp messages to the customer about this order (chosen in a manual order)
+    // false = no WhatsApp messages to the customer about this order (chosen in a manual order or counter sale)
     whatsappUpdates: {
       type: DataTypes.BOOLEAN,
       allowNull: false,

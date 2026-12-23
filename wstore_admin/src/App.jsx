@@ -30,6 +30,7 @@ import RegistrationPayment from './pages/RegistrationPayment';
 import PlatformSettings from './pages/PlatformSettings';
 import DeliveryBoys from './pages/DeliveryBoys';
 import LiveActivity from './pages/LiveActivity';
+import CounterSale from './pages/CounterSale';
 
 const ProtectedRoute = ({ children }) => {
     const token = localStorage.getItem('adminToken');
@@ -46,6 +47,8 @@ export default function App() {
                 <Route path="/onboard-wizard" element={<OnboardingWizard />} />
                 <Route path="/registration-payment" element={<RegistrationPayment />} />
                 <Route path="/login" element={<Login />} />
+                {/* Outside the dashboard layout, so the till gets the whole screen */}
+                <Route path="/admin/counter-sale" element={<ProtectedRoute><CounterSale /></ProtectedRoute>} />
                 <Route
                     path="/admin"
                     element={

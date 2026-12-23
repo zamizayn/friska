@@ -1,5 +1,5 @@
 /**
- * Selling by weight in manual orders.
+ * Selling by weight at the counter (the Counter Sale page).
  *
  * A weighed line is saved on the order as
  *   { id, name, unit: 'kg', quantity: 1.34, price: 200, lineTotal: 268, stockTracked, categoryName }
@@ -67,7 +67,7 @@ class WeightSaleError extends Error {
 }
 
 /**
- * Prices the weighed lines of a manual order from the products themselves and checks the loose stock.
+ * Prices the weighed lines of a counter sale from the products themselves and checks the loose stock.
  * Lines sold by the piece pass through untouched. Throws WeightSaleError with a message for the admin.
  *
  * @param {Object[]} items     Lines sent by the order form

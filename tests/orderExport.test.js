@@ -36,3 +36,29 @@ test('order times are in Indian time, whatever the server\'s time zone', async (
     const printed = text.mock.calls.map(call => call.arguments[0]);
     assert.ok(printed.includes('23 December 2026, 1:30 AM'));
 });
+
+const printReport = async (t, orders) => {
+    const text = t.mock.method(PDFDocument.prototype, 'text');
+    const file = await generateOrdersReport(orders, { startDate: '2026-12-23', endDate: '2026-12-23' }, { name: 'Test' }, {});
+    const pages = (fs.readFileSync(file).toString('latin1').match(/\/Type \/Page\b(?!s)/g) || []).length;
+    fs.unlinkSync(file);
+    const printed = text.mock.calls.map(call => String(call.arguments[0]));
+    return { pages, printed, lines: printed.flatMap(value => value.split('\n')) };
+};
+
+const products = (count) => Array.from({ length: count }, (_, i) => ({ name: `Product ${i + 1}`, quantity: 2 }));
+
+test('every product in an order is listed', async (t) => {
+    const { lines } = await printReport(t, [{ ...order(1), items: products(6) }]);
+    assert.deepEqual(lines.filter(line => line.startsWith('Product ')), products(6).map(p => `${p.name} x2`));
+    assert.ok(!lines.some(line => / more$/.test(line)));
+});
+
+test('an order too long for one page carries on under the table heading of the next', async (t) => {
+    const { pages, printed, lines } = await printReport(t, [order(1), { ...order(2), items: products(150) }, order(3)]);
+    assert.deepEqual(lines.filter(line => line.startsWith('Product ')), products(150).map(p => `${p.name} x2`));
+    assert.equal(pages, 3);
+    assert.equal(printed.filter(value => value === 'Customer').length, pages);
+    // The amount belongs to the order, so it is printed once
+    assert.equal(printed.filter(value => value === '250.00').length, 3);
+});

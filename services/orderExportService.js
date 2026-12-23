@@ -230,14 +230,41 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
 
             let currentY = tableTop + 32;
 
-            orders.forEach((order, index) => {
-                if (currentY > 720) {
-                    doc.addPage();
-                    currentY = 50;
-                    drawTableHeader(currentY);
-                    currentY += 32;
+            const rowsTop = 82; // below the table heading on every page after the first
+            const rowsBottom = 720;
+            const startNextPage = () => {
+                doc.addPage();
+                drawTableHeader(50);
+                currentY = rowsTop;
+            };
+
+            // Measured rather than counted: a long name with its weight wraps onto a second line
+            const rowHeight = (itemLines) => {
+                const itemsText = itemLines.join('\n');
+                pickFont(doc, 'regular', itemsText);
+                doc.fontSize(6.5);
+                return Math.max(22, doc.heightOfString(itemsText, { width: colWidths[3] - 8, lineGap: 1 }) + 8);
+            };
+
+            // The shading, border, order number and items: all that is repeated when an order continues on the next page
+            const drawRowBase = (order, index, itemLines, rowH) => {
+                if (index % 2 === 0) {
+                    doc.rect(50, currentY - 4, 495, rowH).fill('#fafafa');
                 }
 
+                doc.moveTo(50, currentY + rowH - 4).lineTo(545, currentY + rowH - 4).lineWidth(0.5).strokeColor(borderColor).stroke();
+
+                pickFont(doc, 'regular', '#');
+                doc.fontSize(8).fillColor(primaryColor);
+                doc.text(`#${order.id}`, colStarts[0] + 2, currentY, { width: colWidths[0] - 4, align: 'center' });
+
+                const itemsText = itemLines.join('\n');
+                pickFont(doc, 'regular', itemsText);
+                doc.fontSize(6.5).fillColor(primaryColor);
+                doc.text(itemsText, colStarts[3] + 4, currentY, { width: colWidths[3] - 8, lineGap: 1 });
+            };
+
+            orders.forEach((order, index) => {
                 const customerName = order.customer?.name || order.customerName || 'Guest';
                 const phone = order.customerPhone || '-';
                 const total = parseFloat(order.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
@@ -247,51 +274,33 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 const dateStr = order.createdAt ? formatISTDate(order.createdAt) : '-';
 
                 const itemLines = getItemLines(order);
-                const displayItems = itemLines.slice(0, 3);
-                if (itemLines.length > 3) {
-                    displayItems.push(`+${itemLines.length - 3} more`);
-                }
-                const itemsText = displayItems.join('\n');
+                const orderH = rowHeight(itemLines);
 
-                // Measured rather than counted: a long name with its weight wraps onto a second line
-                pickFont(doc, 'regular', itemsText);
-                doc.fontSize(6.5);
-                const itemsH = doc.heightOfString(itemsText, { width: colWidths[3] - 8, lineGap: 1 });
-                const rowH = Math.max(22, itemsH + 8);
-
-                if (currentY + rowH > 720) {
-                    doc.addPage();
-                    currentY = 50;
-                    drawTableHeader(currentY);
-                    currentY += 32;
+                // An order moves to the next page whole. Only one too long for any page is split, unless there is hardly room to start it here
+                const fitsOnePage = rowsTop + orderH <= rowsBottom;
+                if (currentY + orderH > rowsBottom && (fitsOnePage || currentY > rowsBottom - 60)) {
+                    startNextPage();
                 }
 
-                if (index % 2 === 0) {
-                    doc.rect(50, currentY - 4, 495, rowH).fill('#fafafa');
-                }
+                const takeLinesThatFit = () => {
+                    let count = itemLines.length;
+                    while (count > 1 && currentY + rowHeight(itemLines.slice(0, count)) > rowsBottom) count--;
+                    return itemLines.splice(0, count);
+                };
 
-                // Row border
-                doc.moveTo(50, currentY + rowH - 4).lineTo(545, currentY + rowH - 4).lineWidth(0.5).strokeColor(borderColor).stroke();
-
-                // Order ID
-                pickFont(doc, 'regular', '#');
-                doc.fontSize(8).fillColor(primaryColor);
-                doc.text(`#${order.id}`, colStarts[0] + 2, currentY, { width: colWidths[0] - 4, align: 'center' });
+                let lines = takeLinesThatFit();
+                let rowH = rowHeight(lines);
+                drawRowBase(order, index, lines, rowH);
 
                 // Customer
                 const safeName = pickFont(doc, 'bold', customerName);
-                doc.fontSize(7.5);
+                doc.fontSize(7.5).fillColor(primaryColor);
                 doc.text(safeName.substring(0, 16), colStarts[1] + 4, currentY, { width: colWidths[1] - 8 });
 
                 // Phone
                 pickFont(doc, 'regular', phone);
                 doc.fontSize(7).fillColor(secondaryColor);
                 doc.text(phone, colStarts[2] + 4, currentY, { width: colWidths[2] - 8 });
-
-                // Items
-                pickFont(doc, 'regular', itemsText);
-                doc.fontSize(6.5).fillColor(primaryColor);
-                doc.text(itemsText, colStarts[3] + 4, currentY, { width: colWidths[3] - 8, lineGap: 1 });
 
                 // Delivery fee
                 pickFont(doc, 'regular', '');
@@ -318,6 +327,14 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 doc.text(dateStr, colStarts[7] + 2, currentY, { width: colWidths[7] - 4, align: 'center' });
 
                 currentY += rowH;
+
+                while (itemLines.length > 0) {
+                    startNextPage();
+                    lines = takeLinesThatFit();
+                    rowH = rowHeight(lines);
+                    drawRowBase(order, index, lines, rowH);
+                    currentY += rowH;
+                }
             });
 
             if (orders.length > 0) {

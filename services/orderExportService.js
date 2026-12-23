@@ -22,19 +22,6 @@ const pickFont = (doc, weight, text) => {
     return clean;
 };
 
-const formatDate = (dateStr) => {
-    const d = new Date(dateStr);
-    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    const day = d.getDate();
-    const month = months[d.getMonth()];
-    const year = d.getFullYear();
-    let hours = d.getHours();
-    const minutes = d.getMinutes().toString().padStart(2, '0');
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    hours = hours % 12 || 12;
-    return `${day} ${month} ${year}, ${hours}:${minutes} ${ampm}`;
-};
-
 const formatISTDate = (dateStr) => {
     const d = new Date(dateStr);
     const istOffset = 5.5 * 60 * 60 * 1000;
@@ -200,7 +187,7 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
             let tableTop = sourceY + sourceBoxH + 25;
 
             const tableHeader = ['#', 'Customer', 'Phone', 'Items', 'Delivery', 'Amount', 'Payment', 'Date & Time'];
-            const colWidths = [30, 62, 58, 90, 38, 55, 50, 112];
+            const colWidths = [30, 62, 58, 90, 46, 55, 50, 104];
             const colStarts = [];
             let curX = 50;
             colWidths.forEach((w) => {
@@ -239,7 +226,7 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 const deliveryText = deliveryFee > 0 ? deliveryFee.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '-';
                 const paymentMethod = order.paymentMethod || '-';
                 const paymentStatus = order.paymentStatus || 'unpaid';
-                const dateStr = order.createdAt ? formatDate(order.createdAt) : '-';
+                const dateStr = order.createdAt ? formatISTDate(order.createdAt) : '-';
 
                 const itemLines = getItemLines(order);
                 const displayItems = itemLines.slice(0, 3);
@@ -315,6 +302,8 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 doc.moveTo(50, currentY - 5).lineTo(545, currentY - 5).lineWidth(1).strokeColor(borderColor).stroke();
             }
 
+            // The footer sits in the bottom margin, where pdfkit would otherwise start a new page for each line
+            doc.page.margins.bottom = 0;
             const footerY = doc.page.height - 60;
             doc.moveTo(50, footerY - 10).lineTo(545, footerY - 10).lineWidth(1).strokeColor(borderColor).stroke();
             pickFont(doc, 'regular', '');

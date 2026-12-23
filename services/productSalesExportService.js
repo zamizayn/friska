@@ -75,7 +75,7 @@ const salesBoxes = (totals, saleType) => {
 const orderBoxes = (s) => [
     [
         { label: 'Cash Orders', value: String(s.cashOrders), color: '#b45309', bg: '#fef3c7' },
-        { label: 'Account Orders', value: String(s.accountOrders), color: '#0e7490', bg: '#ecfeff' },
+        { label: 'Online Orders', value: String(s.accountOrders), color: '#0e7490', bg: '#ecfeff' },
         { label: 'Cash Received', value: orderRupees(s.cashReceived), color: '#b45309', bg: '#fef3c7' },
         { label: 'Account Received', value: orderRupees(s.accountReceived), color: '#0e7490', bg: '#ecfeff' },
         { label: 'Delivery Charges', value: orderRupees(s.deliveryCharges), color: '#0f766e', bg: '#ccfbf1' }

@@ -198,7 +198,7 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
             const paymentY = sourceY + smallBoxH + 10;
             drawBoxes([
                 { label: 'Cash Orders', value: String(summary.cashOrders ?? 0), color: '#b45309', bg: '#fef3c7' },
-                { label: 'Account Orders', value: String(summary.accountOrders ?? 0), color: '#0e7490', bg: '#ecfeff' },
+                { label: 'Online Orders', value: String(summary.accountOrders ?? 0), color: '#0e7490', bg: '#ecfeff' },
                 { label: 'Cash Received', value: rupees(summary.cashReceived), color: '#b45309', bg: '#fef3c7' },
                 { label: 'Account Received', value: rupees(summary.accountReceived), color: '#0e7490', bg: '#ecfeff' }
             ], paymentY);

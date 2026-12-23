@@ -185,7 +185,25 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 doc.fillColor(item.color).fontSize(11).text(value, x + sourceBoxW / 2, sourceY + 9, { width: sourceBoxW / 2 - 14, align: 'right' });
             });
 
-            let tableTop = sourceY + sourceBoxH + 25;
+            // The same split by payment method as the cards on the Orders page
+            const paymentY = sourceY + sourceBoxH + 10;
+            const paymentBoxW = (495 - 3 * boxGap) / 4;
+            const paymentBoxH = 44;
+            [
+                { label: 'Cash on Delivery Orders', value: String(summary.codOrders ?? 0), color: '#b45309', bg: '#fef3c7' },
+                { label: 'Online Payment Orders', value: String(summary.onlinePaymentOrders ?? 0), color: '#0e7490', bg: '#ecfeff' },
+                { label: 'Cash on Delivery Received', value: `Rs. ${(summary.codReceived ?? 0).toLocaleString('en-IN')}`, color: '#b45309', bg: '#fef3c7' },
+                { label: 'Online Payment Received', value: `Rs. ${(summary.onlinePaymentReceived ?? 0).toLocaleString('en-IN')}`, color: '#0e7490', bg: '#ecfeff' }
+            ].forEach((item, i) => {
+                const x = startX + i * (paymentBoxW + boxGap);
+                doc.roundedRect(x, paymentY, paymentBoxW, paymentBoxH, 8).fill(item.bg);
+                pickFont(doc, 'bold', item.value);
+                doc.fillColor(item.color).fontSize(11).text(item.value, x, paymentY + 7, { width: paymentBoxW, align: 'center' });
+                pickFont(doc, 'regular', item.label);
+                doc.fillColor(secondaryColor).fontSize(8).text(item.label, x, paymentY + 26, { width: paymentBoxW, align: 'center' });
+            });
+
+            let tableTop = paymentY + paymentBoxH + 25;
 
             const tableHeader = ['#', 'Customer', 'Phone', 'Items', 'Delivery', 'Amount', 'Payment', 'Date & Time'];
             const colWidths = [30, 62, 58, 90, 46, 55, 50, 104];

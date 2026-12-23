@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PackageOpen, Plus, User, MapPin, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Tag, StickyNote, Globe, ClipboardList, Store } from 'lucide-react';
+import { PackageOpen, Plus, User, MapPin, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Tag, StickyNote, Globe, ClipboardList, Store, Banknote, Smartphone } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import CustomerNoteModal from '../components/CustomerNoteModal';
 import ManualOrderItemRow from '../components/ManualOrderItemRow';
@@ -682,6 +682,26 @@ export default function Orders() {
             </header>
 
             {/* Summary Stats Cards */}
+            {/* Orders and money received by payment method. Cancelled orders are left out, as in the PDF export. */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '24px' }}>
+                {[
+                    { label: 'Cash on Delivery Orders', value: summary.codOrders || 0, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
+                    { label: 'Online Payment Orders', value: summary.onlinePaymentOrders || 0, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' },
+                    { label: 'Cash on Delivery Received', value: `₹${(summary.codReceived || 0).toLocaleString()}`, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
+                    { label: 'Online Payment Received', value: `₹${(summary.onlinePaymentReceived || 0).toLocaleString()}`, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' }
+                ].map(({ label, value, icon: Icon, color, bg }) => (
+                    <div key={label} className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
+                        <div style={{ width: '48px', height: '48px', flexShrink: 0, background: bg, color, borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <Icon size={24} />
+                        </div>
+                        <div>
+                            <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>{label}</p>
+                            <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>{value}</h2>
+                        </div>
+                    </div>
+                ))}
+            </div>
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '24px', marginBottom: '32px' }}>
                 <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
                     <div style={{ width: '48px', height: '48px', background: '#dcfce7', color: '#10b981', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

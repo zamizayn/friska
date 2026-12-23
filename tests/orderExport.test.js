@@ -23,11 +23,11 @@ const pageCount = async (orderCount) => {
 test('the footer stays on the last page of orders instead of adding empty pages', async () => {
     assert.equal(await pageCount(0), 1);
     assert.equal(await pageCount(7), 1);
-    // 17 one-item orders fill the first page, and 29 fill each page after it
-    assert.equal(await pageCount(17), 1);
-    assert.equal(await pageCount(18), 2);
-    assert.equal(await pageCount(46), 2);
-    assert.equal(await pageCount(47), 3);
+    // 15 one-item orders fill the first page, and 29 fill each page after it
+    assert.equal(await pageCount(15), 1);
+    assert.equal(await pageCount(16), 2);
+    assert.equal(await pageCount(44), 2);
+    assert.equal(await pageCount(45), 3);
 });
 
 test('order times are in Indian time, whatever the server\'s time zone', async (t) => {

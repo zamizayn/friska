@@ -4,6 +4,7 @@ const { getTenantConfig } = require('../utils/tenantHelpers');
 const { sendTemplateMessage, sendTextMessage, sendButtonMessage, uploadMedia, sendDocumentMessage } = require('../services/whatsappService');
 const { generateInvoice } = require('../services/invoiceService');
 const { generateOrdersReport } = require('../services/orderExportService');
+const { getPaymentSummary } = require('../services/paymentSummary');
 const orderService = require('../services/orderService');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes');
@@ -214,7 +215,8 @@ const getAllOrders = async (req, res) => {
             // Same as the "Offer Applied" figure in the PDF export: discounts on non-cancelled orders
             offerApplied: where.status === 'cancelled'
                 ? 0
-                : await Order.sum('discountAmount', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' } } }) || 0
+                : await Order.sum('discountAmount', { where: { ...where, status: where.status || { [Op.ne]: 'cancelled' } } }) || 0,
+            ...await getPaymentSummary(Order, where)
         };
 
         // The business's note about each customer, shown alongside their orders
@@ -282,7 +284,8 @@ const exportOrdersPdf = async (req, res) => {
             onlineReceived: await Order.sum('total', { where: { ...where, status: { [Op.ne]: 'cancelled' }, paymentStatus: 'paid', source: 'online' } }) || 0,
             manualReceived: await Order.sum('total', { where: { ...where, status: { [Op.ne]: 'cancelled' }, paymentStatus: 'paid', source: 'manual' } }) || 0,
             pendingPayment: await Order.sum('total', { where: { ...where, status: { [Op.ne]: 'cancelled' }, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
-            deliveryFees: await Order.sum('deliveryFee', { where: { ...where, status: { [Op.ne]: 'cancelled' } } }) || 0
+            deliveryFees: await Order.sum('deliveryFee', { where: { ...where, status: { [Op.ne]: 'cancelled' } } }) || 0,
+            ...await getPaymentSummary(Order, where)
         };
 
         const pdfPath = await generateOrdersReport(plainOrders, { status, startDate, endDate }, branch, summary);

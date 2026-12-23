@@ -33,6 +33,7 @@ const { calculateDistance } = require('../utils/distance');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { getLaunchStatus } = require('../services/launchService');
 const { returnStock } = require('../services/orderService');
+const { saveCustomer } = require('../services/customerRecord');
 const { findSameAddress, buildAddressRows } = require('../utils/addressBook');
 const { pickBranchForLocation, buildBranchRows, parseBranchRef } = require('../utils/branchPicker');
 const catalogAccess = require('../services/catalogAccess');
@@ -2105,15 +2106,12 @@ const processIncomingMessage = async (value, message) => {
 
         const session = sessions[from];
 
-        // ── Upsert Customer Record ────────────────────────────────────
-        // Customers.phone is unique in the database but not in the model, so name the conflict key: without it
-        // Sequelize upserts ON CONFLICT (id) and every returning customer's update fails on the phone constraint.
-        Customer.upsert({
+        // ── Save Customer Record ──────────────────────────────────────
+        saveCustomer({
             phone: from,
             name: profileName || customer?.name || '',
-            lastInteraction: new Date(),
-            ...(session.branchId ? { branchId: session.branchId } : {})
-        }, { conflictFields: ['phone'] }).catch(e => console.error('Customer upsert error:', e.message));
+            branchId: session.branchId
+        }).catch(e => console.error('Customer save error:', e.message));
 
         // ── Extract Text ──────────────────────────────────────────────
         let text = extractTextFromMessage(message);

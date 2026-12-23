@@ -30,7 +30,9 @@ module.exports = (sequelize, DataTypes) => {
     phone: DataTypes.STRING,
     name: DataTypes.STRING,
     lastInteraction: DataTypes.DATE,
-    branchId: DataTypes.INTEGER
+    branchId: DataTypes.INTEGER,
+    // Shown to staff: 1, 2, 3... in joining order. Set only by services/customerRecord.js, never changed
+    serialNumber: DataTypes.INTEGER
   }, {
     sequelize,
     modelName: 'Customer',

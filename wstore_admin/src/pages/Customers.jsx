@@ -366,8 +366,8 @@ export default function Customers() {
                                 <td>
                                     {selectedPhones.includes(cust.phone) ? <CheckSquare size={20} className="text-accent" /> : <Square size={20} style={{ color: 'var(--border-hover)' }} />}
                                 </td>
-                                {/* The customer's own record id, so it stays the same under any sort, filter or page */}
-                                <td style={{ fontWeight: 700 }}>{cust.id}</td>
+                                {/* Belongs to the customer, so it stays the same under any sort, filter or page */}
+                                <td style={{ fontWeight: 700 }}>{cust.serialNumber ?? '-'}</td>
                                 <td>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                         <div style={{ width: '40px', height: '40px', background: 'var(--bg-app)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', fontWeight: 800 }}>

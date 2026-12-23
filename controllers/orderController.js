@@ -7,6 +7,7 @@ const { generateOrdersReport } = require('../services/orderExportService');
 const orderService = require('../services/orderService');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes');
+const { saveCustomer } = require('../services/customerRecord');
 const { isWeighed, priceWeighedItems, itemsSubtotal, WeightSaleError } = require('../utils/weightSale');
 const fs = require('fs');
 
@@ -110,23 +111,10 @@ const createOrder = async (req, res) => {
                 });
             const deliveryFee = feeOverride ?? autoFee;
 
-            const existingCustomer = await Customer.findOne({
-                where: { phone: req.body.customerPhone },
-                transaction
-            });
-
-            if (existingCustomer) {
-                await existingCustomer.update({
-                    name: req.body.customerName || '',
-                    lastInteraction: new Date()
-                }, { transaction });
-            } else {
-                await Customer.create({
-                    phone: req.body.customerPhone,
-                    name: req.body.customerName || '',
-                    lastInteraction: new Date()
-                }, { transaction });
-            }
+            const isNewCustomer = await saveCustomer({
+                phone: req.body.customerPhone,
+                name: req.body.customerName || ''
+            }, { transaction });
 
             const created = await Order.create({
                 ...req.body,
@@ -139,7 +127,7 @@ const createOrder = async (req, res) => {
                 total: afterDiscount + deliveryFee,
                 deliveryFee,
                 deliveryDistanceKm: distanceKm == null ? null : Math.round(distanceKm * 100) / 100,
-                isNewCustomer: !existingCustomer
+                isNewCustomer
             }, { transaction });
 
             for (const [id, grams] of looseUsed) {

@@ -52,9 +52,9 @@ const formatIST = (value) => new Date(value).toLocaleString('en-IN', {
     timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true
 });
 
-/** The text shown in each column for one customer. The serial number is the customer's own id. */
+/** The text shown in each column for one customer. The serial number belongs to the customer, not the row. */
 const customerRow = (c) => ({
-    serial: String(c.id),
+    serial: c.serialNumber == null ? '-' : String(c.serialNumber),
     name: c.name || 'Anonymous User',
     phone: c.phone ? `+${c.phone}` : '-',
     orders: String(c.orderCount ?? 0),

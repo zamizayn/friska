@@ -4,7 +4,7 @@ const { PassThrough } = require('node:stream');
 const { writeCustomersPdf, customerRow, fitText, describeFilters } = require('../services/customerExportService');
 
 const customer = (over = {}) => ({
-    id: 72, name: 'Asha', phone: '919800000001', orderCount: 3, totalSpend: '123456.5',
+    id: 27654, serialNumber: 72, name: 'Asha', phone: '919800000001', orderCount: 3, totalSpend: '123456.5',
     daysSinceLastOrder: 0, lastInteraction: '2026-12-22T20:00:00.000Z', customerNote: null, ...over
 });
 
@@ -19,8 +19,9 @@ const pdfOf = async (options) => {
 };
 const pageCount = (pdf) => (pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g) || []).length;
 
-test("the serial number is the customer's id, not the row's position", () => {
+test("the serial number is the customer's own number, not the id or the row's position", () => {
     assert.equal(customerRow(customer()).serial, '72');
+    assert.equal(customerRow(customer({ serialNumber: null })).serial, '-');
 });
 
 test('a row shows rupees, Indian time and a customer who never ordered', () => {

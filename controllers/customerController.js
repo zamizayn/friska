@@ -83,9 +83,9 @@ const findCustomers = async (req, { limit, offset }) => {
     } else if (orderFilter === 'spendLeast') {
         order = [[sequelize.literal('"totalSpend"'), 'ASC']];
     } else if (orderFilter === 'serial') {
-        order = [['id', 'ASC']];
+        order = [['serialNumber', 'ASC NULLS LAST']];
     } else if (orderFilter === 'serialDesc') {
-        order = [['id', 'DESC']];
+        order = [['serialNumber', 'DESC NULLS LAST']];
     } else {
         order = [['lastInteraction', 'DESC']];
     }

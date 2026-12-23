@@ -655,13 +655,14 @@ export default function Orders() {
             </header>
 
             {/* Summary Stats Cards */}
-            {/* Orders and money received by payment method. Same figures as the PDF export; cancelled orders only count when filtered for. */}
-            <div style={{ display: 'grid', gridTemplateColumns: SUMMARY_COLUMNS, gap: '24px', marginBottom: '24px' }}>
+            {/* Orders by payment method, and money by the Cash / Account choice made when marking them paid. Same figures as the PDF export; cancelled orders only count when filtered for. */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '24px', marginBottom: '24px' }}>
                 {[
                     { label: 'Cash on Delivery Orders', value: summary.codOrders || 0, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
                     { label: 'Online Payment Orders', value: summary.onlinePaymentOrders || 0, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' },
-                    { label: 'Cash on Delivery Received', value: `₹${(summary.codReceived || 0).toLocaleString()}`, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
-                    { label: 'Online Payment Received', value: `₹${(summary.onlinePaymentReceived || 0).toLocaleString()}`, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' }
+                    { label: 'Cash Received', value: `₹${(summary.cashReceived || 0).toLocaleString()}`, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
+                    { label: 'Account Received', value: `₹${(summary.accountReceived || 0).toLocaleString()}`, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' },
+                    { label: 'Delivery Charges', value: `₹${(summary.deliveryCharges || 0).toLocaleString()}`, icon: Bike, color: '#0f766e', bg: '#ccfbf1' }
                 ].map(({ label, value, icon: Icon, color, bg }) => (
                     <div key={label} className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
                         <div style={{ width: '48px', height: '48px', flexShrink: 0, background: bg, color, borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

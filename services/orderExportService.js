@@ -158,7 +158,7 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 { label: 'Offer Applied', value: `Rs. ${offerApplied.toLocaleString('en-IN')}`, color: warningColor, bg: '#fef3c7' },
                 { label: 'Balance in Hand', value: `Rs. ${balanceInHand.toLocaleString('en-IN')}`, color: successColor, bg: '#dcfce7' },
                 { label: cancelledOnly ? 'Not Collected' : 'Pending Payment', value: `Rs. ${pendingPayment.toLocaleString('en-IN')}`, color: dangerColor, bg: '#fee2e2' },
-                { label: 'Delivery Fees', value: `Rs. ${deliveryFees.toLocaleString('en-IN')}`, color: primaryColor, bg: '#f1f5f9' }
+                { label: 'Delivery Charges', value: `Rs. ${deliveryFees.toLocaleString('en-IN')}`, color: primaryColor, bg: '#f1f5f9' }
             ];
 
             summaryData.forEach((item, i) => {
@@ -193,13 +193,13 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 { label: 'Counter Sales Received', value: rupees(summary.counterReceived), color: '#6d28d9', bg: '#f5f3ff' }
             ], sourceY);
 
-            // The same split by payment method as the cards on the Orders page
+            // Orders by payment method, and where the money went, as on the Orders page
             const paymentY = sourceY + smallBoxH + 10;
             drawBoxes([
                 { label: 'Cash on Delivery Orders', value: String(summary.codOrders ?? 0), color: '#b45309', bg: '#fef3c7' },
                 { label: 'Online Payment Orders', value: String(summary.onlinePaymentOrders ?? 0), color: '#0e7490', bg: '#ecfeff' },
-                { label: 'Cash on Delivery Received', value: rupees(summary.codReceived), color: '#b45309', bg: '#fef3c7' },
-                { label: 'Online Payment Received', value: rupees(summary.onlinePaymentReceived), color: '#0e7490', bg: '#ecfeff' }
+                { label: 'Cash Received', value: rupees(summary.cashReceived), color: '#b45309', bg: '#fef3c7' },
+                { label: 'Account Received', value: rupees(summary.accountReceived), color: '#0e7490', bg: '#ecfeff' }
             ], paymentY);
 
             let tableTop = paymentY + smallBoxH + 25;

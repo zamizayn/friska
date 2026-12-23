@@ -243,6 +243,7 @@ const getAllOrders = async (req, res) => {
             collectedCounter: await received(COUNTER_SOURCE),
             pendingCollection: await Order.sum('total', { where: { ...amountWhere, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
             offerApplied: await Order.sum('discountAmount', { where: amountWhere }) || 0,
+            deliveryCharges: await Order.sum('deliveryFee', { where: amountWhere }) || 0,
             ...await getPaymentSummary(Order, where)
         };
 

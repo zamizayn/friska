@@ -1,6 +1,7 @@
 const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
+const { isWeighed, quantityLabel, weighedLineTotal } = require('../utils/weightSale');
 
 const generateInvoice = async (order, tenant, branch) => {
     return new Promise((resolve, reject) => {
@@ -74,7 +75,7 @@ const generateInvoice = async (order, tenant, branch) => {
             doc.font('Helvetica-Bold').fillColor(primaryColor).fontSize(12).text(order.customerName || 'Customer', 50, infoY + 18);
             doc.font('Helvetica').fillColor(secondaryColor).fontSize(10).text(order.customerPhone, 50, infoY + 34);
 
-            const addr = order.formattedAddress || order.address;
+            const addr = order.fulfilmentType === 'pickup' ? 'Store pickup' : (order.formattedAddress || order.address);
             if (addr) {
                 doc.font('Helvetica').fillColor(secondaryColor).fontSize(10).text(addr, 50, infoY + 50, { width: 220, lineGap: 2 });
             }
@@ -110,7 +111,7 @@ const generateInvoice = async (order, tenant, branch) => {
             doc.font('Helvetica-Bold').fillColor(accentColor).fontSize(12).text('PAID', statusX, infoY + 16, { align: 'right', width: 120 });
 
             // --- 3. Items Table ---
-            const hasAddress = !!(order.formattedAddress || order.address);
+            const hasAddress = !!addr;
             const hasTxnId = !!order.paymentTransactionId;
             let tableTop = 270;
             if (hasAddress && hasTxnId) tableTop = 295;
@@ -136,16 +137,18 @@ const generateInvoice = async (order, tenant, branch) => {
                 doc.font('Helvetica').fillColor(primaryColor).fontSize(10);
 
                 const itemName = item.name || 'Item';
-                const qty = item.quantity ? item.quantity.toString() : '1';
-                const priceStr = `Rs. ${parseFloat(item.price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-                const totalStr = `Rs. ${(parseFloat(item.price || 0) * parseInt(item.quantity || 1)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+                const weighed = isWeighed(item);
+                const qty = quantityLabel(item);
+                const priceStr = `Rs. ${parseFloat(item.price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}${weighed ? '/kg' : ''}`;
+                const lineTotal = weighed ? weighedLineTotal(item) : parseFloat(item.price || 0) * parseInt(item.quantity || 1);
+                const totalStr = `Rs. ${lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
                 // Calculate item name height to adjust row height
                 const nameHeight = doc.heightOfString(itemName, { width: 260 });
 
                 doc.text(itemName, 65, currentY, { width: 260, lineGap: 2 });
-                doc.text(qty, 340, currentY, { width: 30, align: 'center' });
-                doc.text(priceStr, 380, currentY, { width: 70, align: 'right' });
+                doc.text(qty, 325, currentY, { width: 60, align: 'center' });
+                doc.text(priceStr, 370, currentY, { width: 80, align: 'right' });
                 doc.text(totalStr, 460, currentY, { width: 70, align: 'right' });
 
                 currentY += nameHeight + 15;

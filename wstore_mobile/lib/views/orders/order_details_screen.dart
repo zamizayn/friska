@@ -39,7 +39,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         _currentOrder['customer']?['name'] ??
         'Client';
     final customerPhone = _currentOrder['customerPhone'] ?? 'N/A';
-    final address = _currentOrder['address'] ?? 'N/A';
+    final address = _currentOrder['fulfilmentType'] == 'pickup'
+        ? 'Store pickup'
+        : _currentOrder['address'] ?? 'N/A';
 
     final text = '🚚 *New Delivery Assignment*\n\n'
         '*Order ID:* #$orderId\n'
@@ -297,7 +299,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         _currentOrder['customer']?['name'] ??
         'N/A';
     final customerPhone = _currentOrder['customerPhone'] ?? 'N/A';
-    final address = _currentOrder['address'] ?? 'N/A';
+    final address = _currentOrder['fulfilmentType'] == 'pickup'
+        ? 'Store pickup'
+        : _currentOrder['address'] ?? 'N/A';
     final paymentMethod = _currentOrder['paymentMethod'] ?? 'COD';
     final paymentStatus = _currentOrder['paymentStatus'] ?? 'unpaid';
     final orderStatus = _currentOrder['status'] ?? 'pending';
@@ -513,6 +517,16 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                       final price = double.tryParse(
                                   item['price']?.toString() ?? '0') ??
                               0.0;
+                      // Sold by weight: quantity is in kg, price is per kg, and lineTotal is the rounded amount
+                      final weighed = item['unit'] == 'kg';
+                      final kg = double.tryParse(
+                              item['quantity']?.toString() ?? '0') ??
+                          0.0;
+                      final amount = weighed
+                          ? double.tryParse(
+                                  item['lineTotal']?.toString() ?? '') ??
+                              kg * price
+                          : qty * price;
                       return ListTile(
                         title: Text(name,
                             style: const TextStyle(
@@ -521,11 +535,13 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                                 fontWeight: FontWeight.w600,
                                 fontSize: 14)),
                         subtitle: Text(
-                            '$qty x ${currencyFormat.format(price)}',
+                            weighed
+                                ? '${kg.toStringAsFixed(3)} kg x ${currencyFormat.format(price)}/kg'
+                                : '$qty x ${currencyFormat.format(price)}',
                             style: const TextStyle(
                                 color: AppColors.textMuted, fontSize: 12)),
                         trailing: Text(
-                          currencyFormat.format(qty * price),
+                          currencyFormat.format(amount),
                           style: const TextStyle(
                               fontFamily: 'Outfit',
                               color: AppColors.textPrimary,

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Edit2, Trash2, Plus, Type, IndianRupee, AlignLeft, Image as ImageIcon, ListFilter, Fingerprint, Search, RotateCcw, X, Upload, FileDown, AlertCircle, CheckCircle2 } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
+import { gramsToKgInput } from '../weightSale';
 
 export default function Products() {
     const [products, setProducts] = useState([]);
@@ -11,7 +12,7 @@ export default function Products() {
     const [tenants, setTenants] = useState([]);
     const [selectedTenant, setSelectedTenant] = useState('');
     const [modalOpen, setModalOpen] = useState(false);
-    const [formData, setFormData] = useState({ id: null, name: '', price: '', mrp: '', categoryId: '', description: '', image: '', stock: 50, retailerId: '', priority: '' });
+    const [formData, setFormData] = useState({ id: null, name: '', price: '', mrp: '', categoryId: '', description: '', image: '', stock: 50, retailerId: '', priority: '', pricePerKg: '', looseStockKg: '' });
     const [imagePreview, setImagePreview] = useState(null);
     const [selectedFile, setSelectedFile] = useState(null);
     const [suggestions, setSuggestions] = useState([]);
@@ -133,6 +134,10 @@ export default function Products() {
 
             const data = new FormData();
             Object.keys(formData).forEach(key => {
+                // Loose stock is sent only when it was changed here, so saving a product doesn't undo
+                // weighed sales made while the form was open
+                if (key === 'looseStockGrams') return;
+                if (key === 'looseStockKg' && formData.id && formData.looseStockKg === gramsToKgInput(formData.looseStockGrams)) return;
                 if (key !== 'image' && formData[key] !== null) {
                     data.append(key, formData[key]);
                 }
@@ -150,11 +155,16 @@ export default function Products() {
             const headers = getHeaders();
             delete headers['Content-Type'];
 
-            await fetch(url, {
+            const res = await fetch(url, {
                 method,
                 headers,
                 body: data
             });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                alert(err.error || 'Failed to save product');
+                return;
+            }
 
             setModalOpen(false);
             fetchProducts(pagination.page);
@@ -192,12 +202,12 @@ export default function Products() {
 
     const openModal = (item = null) => {
         if (item) {
-            setFormData({ ...item });
+            setFormData({ ...item, pricePerKg: item.pricePerKg ?? '', looseStockKg: gramsToKgInput(item.looseStockGrams) });
             setImagePreview(item.image);
             setSelectedFile(null);
             fetchMetaStatus(item.id);
         } else {
-            setFormData({ id: null, name: '', price: '', mrp: '', categoryId: categories[0]?.id || '', description: '', image: '', stock: 50, retailerId: '', priority: '' });
+            setFormData({ id: null, name: '', price: '', mrp: '', categoryId: categories[0]?.id || '', description: '', image: '', stock: 50, retailerId: '', priority: '', pricePerKg: '', looseStockKg: '' });
             setImagePreview(null);
             setSelectedFile(null);
             setMetaStatus(null);
@@ -478,6 +488,7 @@ export default function Products() {
                                 </td>
                                 <td>
                                     <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--accent)' }}>₹{prod.price}</div>
+                                    {prod.pricePerKg != null && <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>₹{prod.pricePerKg}/kg loose</div>}
                                 </td>
                                 <td>
                                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
@@ -554,6 +565,16 @@ export default function Products() {
                                 <div className="input-group">
                                     <label>Initial Stock Level</label>
                                     <input type="number" value={formData.stock} onChange={e => setFormData({ ...formData, stock: e.target.value })} onWheel={e => e.target.blur()} required />
+                                </div>
+                                <div className="input-group">
+                                    <label>Price per kg (INR, optional)</label>
+                                    <input type="number" min="0.01" step="0.01" placeholder="Not sold by weight" value={formData.pricePerKg} onChange={e => setFormData({ ...formData, pricePerKg: e.target.value })} onWheel={e => e.target.blur()} />
+                                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>For weighing in manual orders. Online customers don't see it.</p>
+                                </div>
+                                <div className="input-group">
+                                    <label>Loose stock (kg, optional)</label>
+                                    <input type="number" min="0" step="0.001" placeholder="Not tracked" value={formData.looseStockKg} onChange={e => setFormData({ ...formData, looseStockKg: e.target.value })} onWheel={e => e.target.blur()} />
+                                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>Separate from the stock level above, which is for packs.</p>
                                 </div>
                             </div>
 

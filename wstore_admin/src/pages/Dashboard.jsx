@@ -4,6 +4,7 @@ import { ShoppingBag, ShoppingCart, Users, TrendingUp, IndianRupee, Star, Clock,
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, ComposedChart, Line } from 'recharts';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
+import { soldLabel } from '../weightSale';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import BranchDeliveryTimeCard from '../components/BranchDeliveryTimeCard';
 import { formatActivity, formatActivityTime } from '../activityFormat';
@@ -297,16 +298,20 @@ export default function Dashboard() {
                         {/* Top Products */}
                         <div className="white-card">
                             <div className="card-header">
-                                <h3>Top Products</h3>
+                                <div>
+                                    <h3>Top Products</h3>
+                                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>By revenue</p>
+                                </div>
                                 <CardFilter section="products" />
                             </div>
                             <div style={{ width: '100%', height: 250 }}>
                                 <ResponsiveContainer>
-                                    <BarChart data={analytics.topProducts} layout="vertical" margin={{ left: 20, right: 40, top: 0, bottom: 0 }}>
+                                    <BarChart data={analytics.topProducts} layout="vertical" margin={{ left: 0, right: 12, top: 0, bottom: 0 }}>
                                         <XAxis type="number" hide />
-                                        <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} width={150} style={{ fontSize: '11px', fontWeight: 600 }} />
-                                        <Tooltip cursor={{ fill: 'transparent' }} contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: 'var(--shadow-lg)' }} />
-                                        <Bar dataKey="count" fill="var(--accent)" radius={[0, 4, 4, 0]} barSize={20} />
+                                        <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} width={110} style={{ fontSize: '11px', fontWeight: 600 }} />
+                                        <Tooltip cursor={{ fill: 'transparent' }} contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: 'var(--shadow-lg)' }}
+                                            formatter={(val, _name, { payload }) => [`₹${Math.round(val).toLocaleString()} (${soldLabel(payload.count, payload.grams)})`, 'Revenue']} />
+                                        <Bar dataKey="revenue" fill="var(--accent)" radius={[0, 4, 4, 0]} barSize={20} />
                                     </BarChart>
                                 </ResponsiveContainer>
                             </div>

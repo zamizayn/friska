@@ -1,6 +1,7 @@
 const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
+const { isWeighed, quantityLabel } = require('../utils/weightSale');
 
 const fontDir = path.join(__dirname, 'fonts');
 const fontRegular = path.join(fontDir, 'NotoSans-Regular.ttf');
@@ -55,7 +56,7 @@ const getItemLines = (order) => {
                 }
             }
         } else {
-            lines.push(`${item.name || 'Item'} x${item.quantity || 1}`);
+            lines.push(`${item.name || 'Item'} ${isWeighed(item) ? '' : 'x'}${quantityLabel(item)}`);
         }
     }
     return lines;
@@ -223,7 +224,7 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 const phone = order.customerPhone || '-';
                 const total = parseFloat(order.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
                 const deliveryFee = parseFloat(order.deliveryFee || 0);
-                const deliveryText = deliveryFee > 0 ? deliveryFee.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '-';
+                const deliveryText = order.fulfilmentType === 'pickup' ? 'Pickup' : deliveryFee > 0 ? deliveryFee.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '-';
                 const paymentMethod = order.paymentMethod || '-';
                 const paymentStatus = order.paymentStatus || 'unpaid';
                 const dateStr = order.createdAt ? formatISTDate(order.createdAt) : '-';
@@ -235,7 +236,11 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 }
                 const itemsText = displayItems.join('\n');
 
-                const rowH = Math.max(22, itemLines.length * 10 + 2);
+                // Measured rather than counted: a long name with its weight wraps onto a second line
+                pickFont(doc, 'regular', itemsText);
+                doc.fontSize(6.5);
+                const itemsH = doc.heightOfString(itemsText, { width: colWidths[3] - 8, lineGap: 1 });
+                const rowH = Math.max(22, itemsH + 8);
 
                 if (currentY + rowH > 720) {
                     doc.addPage();

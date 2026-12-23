@@ -112,6 +112,9 @@ const assignDeliveryBoy = async (req, res) => {
         if (order.status !== 'pending') {
             return res.status(400).json({ error: 'Only pending orders can be assigned' });
         }
+        if (deliveryBoyId && order.fulfilmentType === 'pickup') {
+            return res.status(400).json({ error: 'Store pickup orders do not need a delivery boy' });
+        }
 
         if (deliveryBoyId) {
             const deliveryBoy = await DeliveryBoy.findOne({
@@ -158,6 +161,7 @@ const getAvailableOrders = async (req, res) => {
         const where = await req.getScope();
         where.status = 'pending';
         where.deliveryBoyId = null;
+        where.fulfilmentType = 'delivery';
 
         const { count, rows } = await Order.findAndCountAll({
             where,

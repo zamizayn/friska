@@ -590,15 +590,19 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       items.asMap().entries.map<Widget>((entry) {
         final item = entry.value;
         final isLast = entry.key == items.length - 1;
-        final qty = item['quantity'] ?? 1;
-        final price = item['price'] ?? 0;
+        final num qty = item['quantity'] ?? 1;
+        final num price = item['price'] ?? 0;
+        // Sold by weight: quantity is in kg, price is per kg, and lineTotal is the rounded amount
+        final weighed = item['unit'] == 'kg';
+        final num amount =
+            weighed ? (item['lineTotal'] ?? price * qty) : price * qty;
         final name = item['name'] ?? 'Item';
         return Column(
           children: [
             Row(
               children: [
                 Container(
-                  width: 32,
+                  width: weighed ? 64 : 32,
                   height: 32,
                   decoration: BoxDecoration(
                     color: AppColors.border.withOpacity(0.5),
@@ -606,7 +610,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   ),
                   child: Center(
                     child: Text(
-                      '${qty}x',
+                      weighed ? '${qty.toStringAsFixed(3)} kg' : '${qty}x',
                       style: GoogleFonts.poppins(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -627,7 +631,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   ),
                 ),
                 Text(
-                  '₹${(price * qty).toStringAsFixed(0)}',
+                  '₹${amount.toStringAsFixed(0)}',
                   style: GoogleFonts.poppins(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Boxes, AlertTriangle, Plus, Minus, ArrowRightLeft, Search } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
+import { formatGrams, kgToGrams } from '../weightSale';
 
 export default function Inventory() {
     const [products, setProducts] = useState([]);
@@ -14,6 +15,7 @@ export default function Inventory() {
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [adjustmentType, setAdjustmentType] = useState('add'); // 'add' or 'deduct'
     const [adjustmentAmount, setAdjustmentAmount] = useState('');
+    const [stockKind, setStockKind] = useState('packs'); // 'packs' or 'loose' (sold by weight, in kg)
 
     const navigate = useNavigate();
 
@@ -38,12 +40,31 @@ export default function Inventory() {
         setSelectedProduct(product);
         setAdjustmentType('add');
         setAdjustmentAmount('');
+        setStockKind('packs');
         setModalOpen(true);
     };
 
     const handleAdjustStock = async (e) => {
         e.preventDefault();
         if (!selectedProduct) return;
+
+        if (stockKind === 'loose') {
+            if (!kgToGrams(adjustmentAmount)) return alert('Please enter a weight in kg above 0, with up to 3 decimals');
+            try {
+                const res = await fetch(`${API_ENDPOINTS.PRODUCTS}/${selectedProduct.id}/loose-stock`, {
+                    method: 'PUT',
+                    headers: getHeaders(),
+                    body: JSON.stringify({ action: adjustmentType, kg: adjustmentAmount })
+                });
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok) return alert(body.error || 'Could not update the loose stock');
+            } catch {
+                return alert('Could not update the loose stock. Check your connection and try again.');
+            }
+            setModalOpen(false);
+            fetchInventory(pagination.page);
+            return;
+        }
 
         const amount = parseInt(adjustmentAmount, 10);
         if (isNaN(amount) || amount <= 0) {
@@ -157,6 +178,9 @@ export default function Inventory() {
                                     <span style={{ fontSize: '16px', fontWeight: 800, color: prod.stock <= 10 ? '#ef4444' : 'var(--text-main)' }}>
                                         {prod.stock}
                                     </span>
+                                    {prod.looseStockGrams != null && (
+                                        <div style={{ fontSize: '12px', fontWeight: 600, color: prod.looseStockGrams === 0 ? '#ef4444' : 'var(--text-muted)' }}>{formatGrams(prod.looseStockGrams)} loose</div>
+                                    )}
                                 </td>
                                 <td style={{ textAlign: 'right' }}>
                                     <button className="btn-outline" onClick={() => openAdjustModal(prod)} style={{ padding: '8px 16px', fontSize: '13px' }}>
@@ -201,13 +225,29 @@ export default function Inventory() {
                                 <ArrowRightLeft size={16} />
                             </div>
                             <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, lineHeight: 1.4 }}>
-                                Stock updates are synced with your Meta Catalog automatically. This may take a few minutes.
+                                {stockKind === 'loose'
+                                    ? 'Loose stock is for weighed sales in manual orders. It never affects online orders.'
+                                    : 'Stock updates are synced with your Meta Catalog automatically. This may take a few minutes.'}
                             </p>
                         </div>
 
+                        {(selectedProduct.pricePerKg != null || selectedProduct.looseStockGrams != null) && (
+                            <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
+                                {[['packs', 'Packs'], ['loose', 'Loose (kg)']].map(([kind, label]) => (
+                                    <button key={kind} type="button" onClick={() => { setStockKind(kind); setAdjustmentAmount(''); }}
+                                        style={{
+                                            flex: 1, padding: '10px', borderRadius: '10px', fontWeight: 700, cursor: 'pointer',
+                                            border: `2px solid ${stockKind === kind ? 'var(--accent)' : 'var(--border-color)'}`,
+                                            background: stockKind === kind ? 'var(--accent-light)' : 'white',
+                                            color: stockKind === kind ? 'var(--accent)' : 'var(--text-main)'
+                                        }}>{label}</button>
+                                ))}
+                            </div>
+                        )}
+
                         <div style={{ background: 'var(--bg-app)', padding: '20px', borderRadius: '16px', marginBottom: '32px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <span style={{ fontWeight: 600, color: 'var(--text-muted)' }}>Current Inventory</span>
-                            <span style={{ fontSize: '24px', fontWeight: 800 }}>{selectedProduct.stock}</span>
+                            <span style={{ fontSize: '24px', fontWeight: 800 }}>{stockKind === 'packs' ? selectedProduct.stock : selectedProduct.looseStockGrams == null ? 'Not tracked' : formatGrams(selectedProduct.looseStockGrams)}</span>
                         </div>
 
                         <form onSubmit={handleAdjustStock}>
@@ -250,13 +290,14 @@ export default function Inventory() {
                             </div>
 
                             <div className="input-group">
-                                <label>Quantity</label>
+                                <label>{stockKind === 'loose' ? 'Weight (kg)' : 'Quantity'}</label>
                                 <input
                                     type="number"
                                     placeholder="Enter amount..."
                                     value={adjustmentAmount}
                                     onChange={e => setAdjustmentAmount(e.target.value)}
-                                    min="1"
+                                    min={stockKind === 'loose' ? '0.001' : '1'}
+                                    step={stockKind === 'loose' ? '0.001' : '1'}
                                     required
                                     style={{ fontSize: '18px', fontWeight: 700, padding: '16px' }}
                                 />
@@ -264,7 +305,9 @@ export default function Inventory() {
 
                             <div style={{ textAlign: 'center', marginBottom: '32px', padding: '12px', background: 'var(--bg-app)', borderRadius: '12px', fontSize: '14px', fontWeight: 600 }}>
                                 New stock will be: <span style={{ color: 'var(--accent)', fontSize: '18px' }}>
-                                    {adjustmentType === 'add'
+                                    {stockKind === 'loose'
+                                        ? formatGrams(Math.max(0, (selectedProduct.looseStockGrams || 0) + (adjustmentType === 'add' ? 1 : -1) * (kgToGrams(adjustmentAmount) || 0)))
+                                        : adjustmentType === 'add'
                                         ? selectedProduct.stock + (parseInt(adjustmentAmount) || 0)
                                         : Math.max(0, selectedProduct.stock - (parseInt(adjustmentAmount) || 0))
                                     }

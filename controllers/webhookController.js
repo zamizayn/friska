@@ -32,6 +32,7 @@ const { createPaymentLink } = require('../services/paymentService');
 const { calculateDistance } = require('../utils/distance');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { getLaunchStatus } = require('../services/launchService');
+const { returnStock } = require('../services/orderService');
 const { findSameAddress, buildAddressRows } = require('../utils/addressBook');
 const { pickBranchForLocation, buildBranchRows, parseBranchRef } = require('../utils/branchPicker');
 const catalogAccess = require('../services/catalogAccess');
@@ -663,12 +664,7 @@ const handleCancelOrder = async (from, text, session) => {
     order.status = 'cancelled';
     await order.save();
 
-    // Restock items in parallel
-    if (Array.isArray(order.items)) {
-        await Promise.allSettled(order.items.map(item =>
-            Product.increment('stock', { by: item.quantity, where: { id: item.id } })
-        ));
-    }
+    await returnStock(order);
 
     await sendButtonMessage(from, `✅ Order #${order.id} has been successfully cancelled.`,
         [{ id: 'shop', title: 'Shop Now' }], session.config);

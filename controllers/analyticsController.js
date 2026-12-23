@@ -1,6 +1,8 @@
 const { Order, Product, Tenant, Branch, CustomerLog, Category } = require('../models');
 const { Op, fn, col } = require('sequelize');
 const { parseActivityPaging, parseBranchFilter, collectLookupIds, enrichActivityLogs } = require('../utils/activityFeed');
+const { isWeighed, weighedLineTotal } = require('../utils/weightSale');
+const { summariseProductSales, topProductsByRevenue } = require('../utils/productSales');
 
 // Refresh product/category names for a page of activity logs with one query per table (no N+1).
 const withCurrentNames = async (logs) => {
@@ -107,18 +109,7 @@ const getDashboardAnalytics = async (req, res) => {
                 attributes: ['items'],
                 raw: true
             });
-            const productCounts = {};
-            allOrders.forEach(o => {
-                const items = typeof o.items === 'string' ? JSON.parse(o.items) : o.items;
-                items.forEach(it => {
-                    const name = it.name || 'Unknown';
-                    productCounts[name] = (productCounts[name] || 0) + (it.quantity || 1);
-                });
-            });
-            response.topProducts = Object.entries(productCounts)
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, 5)
-                .map(([name, count]) => ({ name, count }));
+            response.topProducts = topProductsByRevenue(allOrders);
         }
 
         // Category Revenue Section
@@ -133,7 +124,8 @@ const getDashboardAnalytics = async (req, res) => {
                 const items = typeof o.items === 'string' ? JSON.parse(o.items) : o.items;
                 items.forEach(it => {
                     const catName = it.categoryName || 'General';
-                    categoryRevenue[catName] = (categoryRevenue[catName] || 0) + (parseFloat(it.price || 0) * (it.quantity || 1));
+                    categoryRevenue[catName] = (categoryRevenue[catName] || 0) +
+                        (isWeighed(it) ? weighedLineTotal(it) : parseFloat(it.price || 0) * (it.quantity || 1));
                 });
             });
             response.categoryRevenue = Object.entries(categoryRevenue).map(([name, value]) => ({ name, value }));
@@ -254,7 +246,7 @@ const getProductSales = async (req, res) => {
         if (branchId) productWhere.branchId = branchId;
         const allProducts = await Product.findAll({
             where: productWhere,
-            attributes: ['id', 'name', 'price'],
+            attributes: ['id', 'name', 'price', 'pricePerKg'],
             raw: true
         });
 
@@ -273,34 +265,24 @@ const getProductSales = async (req, res) => {
             raw: true
         });
 
-        const salesMap = {};
-        orders.forEach(order => {
-            const items = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
-            if (!Array.isArray(items)) return;
+        const sales = summariseProductSales(orders);
+        const none = { totalQuantity: 0, totalGrams: 0, packRevenue: 0, weightRevenue: 0 };
 
-            const subtotal = order.subtotalBeforeTax ||
-                items.reduce((sum, item) => sum + (item.price || 0) * (item.quantity || 0), 0);
-            const discountRatio = order.discountAmount > 0 && subtotal > 0
-                ? Math.min(order.discountAmount / subtotal, 1)
-                : 0;
-
-            items.forEach(item => {
-                const id = item.id;
-                if (!id) return;
-                if (!salesMap[id]) salesMap[id] = { totalQuantity: 0, totalRevenue: 0 };
-                const itemRevenue = (item.quantity || 0) * (item.price || 0);
-                salesMap[id].totalQuantity += (item.quantity || 0);
-                salesMap[id].totalRevenue += itemRevenue * (1 - discountRatio);
-            });
-        });
-
-        const result = allProducts.map(p => ({
-            id: p.id,
-            name: p.name,
-            price: p.price,
-            totalQuantity: salesMap[p.id]?.totalQuantity || 0,
-            totalRevenue: salesMap[p.id]?.totalRevenue || 0
-        })).sort((a, b) => b.totalRevenue - a.totalRevenue);
+        const result = allProducts.map(p => {
+            const { totalQuantity, totalGrams, packRevenue, weightRevenue } = sales.get(p.id) || none;
+            return {
+                id: p.id,
+                name: p.name,
+                price: p.price,
+                pricePerKg: p.pricePerKg,
+                // Pieces only: weight sold is totalGrams
+                totalQuantity,
+                totalGrams,
+                packRevenue,
+                weightRevenue,
+                totalRevenue: packRevenue + weightRevenue
+            };
+        }).sort((a, b) => b.totalRevenue - a.totalRevenue);
 
         res.json(result);
     } catch (e) {

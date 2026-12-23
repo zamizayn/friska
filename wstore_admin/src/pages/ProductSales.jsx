@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { TrendingUp, ShoppingBag, IndianRupee, Search, Calendar, Filter, ArrowUpDown } from 'lucide-react';
+import { TrendingUp, ShoppingBag, Scale, IndianRupee, Search, Calendar, Filter, ArrowUpDown } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
+import { formatGrams } from '../weightSale';
+
+// What each sale type shows: everything, packs only, or weighed sales only
+const SALE_TYPES = [['all', 'All'], ['packed', 'Packed'], ['weight', 'By weight']];
+const rupees = (amount) => `₹${Math.round(amount).toLocaleString()}`;
 
 export default function ProductSales() {
     const [salesData, setSalesData] = useState([]);
@@ -11,6 +16,7 @@ export default function ProductSales() {
     const [branches, setBranches] = useState([]);
     const [loading, setLoading] = useState(true);
     const [selectedProductId, setSelectedProductId] = useState('all');
+    const [saleType, setSaleType] = useState('all');
     const [selectedTenantId, setSelectedTenantId] = useState('');
     const [selectedBranchId, setSelectedBranchId] = useState('');
     const today = new Date().toLocaleDateString('en-CA');
@@ -91,17 +97,36 @@ export default function ProductSales() {
         fetchProductsForFilter();
     }, [startDate, endDate, selectedTenantId, selectedBranchId]);
 
-    const filteredData = Array.isArray(salesData) ? salesData.filter(p => 
+    const showPacks = saleType !== 'weight';
+    const showWeight = saleType !== 'packed';
+    // The sale type decides which revenue counts, so the ranking, shares and charts all follow it
+    const typedData = salesData
+        .map(p => ({
+            ...p,
+            shownRevenue: (showPacks ? p.packRevenue : 0) + (showWeight ? p.weightRevenue : 0)
+        }))
+        .filter(p => saleType !== 'weight' || p.pricePerKg != null || p.totalGrams > 0)
+        .sort((a, b) => b.shownRevenue - a.shownRevenue);
+
+    const filteredData = typedData.filter(p =>
         selectedProductId === 'all' || String(p.id) === String(selectedProductId)
-    ) : [];
+    );
 
     // Pagination Logic
     const totalPages = Math.ceil(filteredData.length / itemsPerPage);
     const paginatedData = filteredData.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
-    const topProducts = Array.isArray(salesData) ? salesData.slice(0, 10).filter(p => p.totalRevenue > 0) : [];
-    const totalRevenue = Array.isArray(salesData) ? salesData.reduce((acc, curr) => acc + (curr.totalRevenue || 0), 0) : 0;
-    const totalQty = Array.isArray(salesData) ? salesData.reduce((acc, curr) => acc + (curr.totalQuantity || 0), 0) : 0;
+    const topProducts = typedData.slice(0, 10).filter(p => p.shownRevenue > 0);
+    const sum = (key) => typedData.reduce((acc, p) => acc + (p[key] || 0), 0);
+    const totalRevenue = sum('shownRevenue');
+    const totalPacks = sum('totalQuantity');
+    const totalGrams = sum('totalGrams');
+    const share = (p) => totalRevenue > 0 ? Math.round((p.shownRevenue / totalRevenue) * 100) : 0;
+    const averages = [
+        showPacks && `${rupees(totalPacks > 0 ? sum('packRevenue') / totalPacks : 0)} per pack`,
+        showWeight && `${rupees(totalGrams > 0 ? sum('weightRevenue') / (totalGrams / 1000) : 0)} per kg`
+    ].filter(Boolean);
+    const columnCount = 4 + (showPacks ? 1 : 0) + (showWeight ? 1 : 0) + (saleType === 'all' ? 2 : 0);
 
     const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
@@ -158,31 +183,49 @@ export default function ProductSales() {
                     <div className="stat-icon-box" style={{ background: '#e0e7ff', color: '#6366f1' }}><IndianRupee size={20} /></div>
                     <div>
                         <label>Total Revenue</label>
-                        <div className="value">₹{totalRevenue.toLocaleString()}</div>
+                        <div className="value">{rupees(totalRevenue)}</div>
                     </div>
                 </div>
-                <div className="white-card stat-mini">
-                    <div className="stat-icon-box" style={{ background: '#dcfce7', color: '#10b981' }}><ShoppingBag size={20} /></div>
-                    <div>
-                        <label>Units Sold</label>
-                        <div className="value">{totalQty.toLocaleString()}</div>
+                {showPacks && (
+                    <div className="white-card stat-mini">
+                        <div className="stat-icon-box" style={{ background: '#dcfce7', color: '#10b981' }}><ShoppingBag size={20} /></div>
+                        <div>
+                            <label>Packs Sold</label>
+                            <div className="value">{totalPacks.toLocaleString()}</div>
+                        </div>
                     </div>
-                </div>
+                )}
+                {showWeight && (
+                    <div className="white-card stat-mini">
+                        <div className="stat-icon-box" style={{ background: '#fff7ed', color: '#c2410c' }}><Scale size={20} /></div>
+                        <div>
+                            <label>Weight Sold</label>
+                            <div className="value">{formatGrams(totalGrams)}</div>
+                        </div>
+                    </div>
+                )}
                 <div className="white-card stat-mini">
                     <div className="stat-icon-box" style={{ background: '#fef3c7', color: '#f59e0b' }}><TrendingUp size={20} /></div>
                     <div>
-                        <label>Avg. Price/Item</label>
-                        <div className="value">₹{totalQty > 0 ? Math.round(totalRevenue / totalQty) : 0}</div>
+                        <label>Avg. Price</label>
+                        {averages.map(text => <div key={text} className="value" style={averages.length > 1 ? { fontSize: '16px' } : undefined}>{text}</div>)}
                     </div>
                 </div>
             </div>
 
-            <div className="dashboard-grid" style={{ gridTemplateColumns: '2fr 1fr' }}>
+            <div className="sales-grid">
                 <div className="main-stats">
                     <div className="white-card" style={{ padding: '24px' }}>
                         <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
                             <h3 style={{ fontSize: '18px' }}>Product Performance</h3>
-                            <div className="filter-wrapper" style={{ display: 'flex', gap: '12px' }}>
+                            <div className="filter-wrapper" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                <div style={{ display: 'flex', gap: '6px' }}>
+                                    {SALE_TYPES.map(([value, label]) => (
+                                        <button key={value} type="button" className="btn-page" aria-pressed={saleType === value}
+                                            style={saleType === value ? { borderColor: 'var(--accent)', color: 'var(--accent)', background: 'var(--accent-light)' } : undefined}
+                                            onClick={() => { setSaleType(value); setCurrentPage(1); }}>{label}</button>
+                                    ))}
+                                </div>
                                 <div className="select-box-mini">
                                     <ShoppingBag size={14} />
                                     <select
@@ -209,14 +252,17 @@ export default function ProductSales() {
                                         <tr>
                                             <th className="col-name">Product Name</th>
                                             <th className="col-price">Price</th>
-                                            <th className="col-qty">Qty Sold</th>
-                                            <th className="col-revenue">Revenue</th>
+                                            {showPacks && <th className="col-qty">Packs Sold</th>}
+                                            {showWeight && <th className="col-qty">Weight Sold</th>}
+                                            {saleType === 'all' && <th className="col-revenue">Pack Revenue</th>}
+                                            {saleType === 'all' && <th className="col-revenue">Weight Revenue</th>}
+                                            <th className="col-revenue">{saleType === 'all' ? 'Total' : 'Revenue'}</th>
                                             <th className="col-trend">Share</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {paginatedData.length === 0 ? (
-                                            <tr><td colSpan="5" style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>No sales data found for the selected criteria.</td></tr>
+                                            <tr><td colSpan={columnCount} style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>No sales data found for the selected criteria.</td></tr>
                                         ) : (
                                             paginatedData.map((p, i) => (
                                                 <tr key={p.id}>
@@ -224,19 +270,25 @@ export default function ProductSales() {
                                                         <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{p.name}</div>
                                                         <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>ID: {p.id}</div>
                                                     </td>
-                                                    <td className="col-price" style={{ fontWeight: 600 }}>₹{p.price}</td>
-                                                    <td className="col-qty" style={{ fontWeight: 700, color: 'var(--text-main)' }}>{p.totalQuantity}</td>
-                                                    <td className="col-revenue" style={{ fontWeight: 800, color: 'var(--accent)' }}>₹{p.totalRevenue.toLocaleString()}</td>
+                                                    <td className="col-price" style={{ fontWeight: 600 }}>
+                                                        {showPacks && <div>₹{p.price}</div>}
+                                                        {showWeight && p.pricePerKg != null && <div style={{ fontSize: showPacks ? '12px' : undefined, whiteSpace: 'nowrap' }}>₹{p.pricePerKg}/kg</div>}
+                                                    </td>
+                                                    {showPacks && <td className="col-qty" style={{ fontWeight: 700, color: 'var(--text-main)' }}>{p.totalQuantity}</td>}
+                                                    {showWeight && <td className="col-qty" style={{ fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>{p.totalGrams > 0 ? formatGrams(p.totalGrams) : '0'}</td>}
+                                                    {saleType === 'all' && <td className="col-revenue">{rupees(p.packRevenue)}</td>}
+                                                    {saleType === 'all' && <td className="col-revenue">{rupees(p.weightRevenue)}</td>}
+                                                    <td className="col-revenue" style={{ fontWeight: 800, color: 'var(--accent)' }}>{rupees(p.shownRevenue)}</td>
                                                     <td className="col-trend">
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                             <div className="progress-bar-small">
                                                                 <div style={{
-                                                                    width: `${(p.totalRevenue / (salesData[0]?.totalRevenue || 1)) * 100}%`,
+                                                                    width: `${(p.shownRevenue / (typedData[0]?.shownRevenue || 1)) * 100}%`,
                                                                     background: COLORS[i % COLORS.length]
                                                                 }}></div>
                                                             </div>
                                                             <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                                                                {Math.round((p.totalRevenue / totalRevenue) * 100)}%
+                                                                {share(p)}%
                                                             </span>
                                                         </div>
                                                     </td>
@@ -283,9 +335,9 @@ export default function ProductSales() {
                                     <Tooltip
                                         cursor={{ fill: 'rgba(99, 102, 241, 0.05)' }}
                                         contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: 'var(--shadow-lg)', padding: '12px' }}
-                                        formatter={(val) => [`₹${val.toLocaleString()}`, 'Revenue']}
+                                        formatter={(val) => [rupees(val), 'Revenue']}
                                     />
-                                    <Bar dataKey="totalRevenue" radius={[0, 6, 6, 0]} barSize={24}>
+                                    <Bar dataKey="shownRevenue" radius={[0, 6, 6, 0]} barSize={24}>
                                         {topProducts.map((entry, index) => (
                                             <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                                         ))}
@@ -295,18 +347,18 @@ export default function ProductSales() {
                         </div>
                     </div>
 
-                    <div className="white-card" style={{ marginTop: '24px', padding: '24px' }}>
+                    <div className="white-card" style={{ padding: '24px' }}>
                         <h3 style={{ fontSize: '16px', marginBottom: '20px' }}>Revenue Distribution</h3>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
                             {topProducts.slice(0, 5).map((p, i) => (
                                 <div key={p.id}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '8px' }}>
                                         <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>{p.name}</span>
-                                        <span style={{ fontWeight: 800, color: COLORS[i % COLORS.length] }}>{Math.round((p.totalRevenue / totalRevenue) * 100)}%</span>
+                                        <span style={{ fontWeight: 800, color: COLORS[i % COLORS.length] }}>{share(p)}%</span>
                                     </div>
                                     <div className="distribution-bar">
                                         <div style={{
-                                            width: `${(p.totalRevenue / totalRevenue) * 100}%`,
+                                            width: `${share(p)}%`,
                                             background: COLORS[i % COLORS.length]
                                         }}></div>
                                     </div>
@@ -359,7 +411,16 @@ export default function ProductSales() {
                 }
                 .modern-table tr:hover td { background: #f8fafc; }
                 
-                .col-name { width: 40%; }
+                /* The table needs the full width on laptops and tablets, so the side cards go below it */
+                .sales-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+                .sales-grid .side-panels { display: grid; gap: 24px; }
+                .sales-grid .table-container { overflow-x: auto; }
+                @media (max-width: 1500px) {
+                    .sales-grid { grid-template-columns: minmax(0, 1fr); }
+                    .sales-grid .side-panels { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+                }
+
+                .col-name { width: 30%; }
                 .col-price { width: 15%; text-align: right !important; }
                 .col-qty { width: 15%; text-align: right !important; }
                 .col-revenue { width: 15%; text-align: right !important; }

@@ -1,9 +1,30 @@
-const { Product, Category, Branch } = require('../models');
+const { Product, Category, Branch, sequelize } = require('../models');
 const { Op } = require('sequelize');
 const { getTenantConfig } = require('../utils/tenantHelpers');
 const { syncProductToMeta } = require('../services/whatsappService');
+const { parsePricePerKg, parseLooseStockKg, kgToGrams, formatGrams } = require('../utils/weightSale');
 const fs = require('fs');
 const csv = require('csv-parser');
+
+/**
+ * Turns the form's pricePerKg and looseStockKg into the stored columns, in place. A field that wasn't
+ * sent is left alone. Returns an error message, or null.
+ */
+const readWeightFields = (data) => {
+    delete data.looseStockGrams;
+    if (data.pricePerKg !== undefined) {
+        const { value, error } = parsePricePerKg(data.pricePerKg);
+        if (error) return error;
+        data.pricePerKg = value;
+    }
+    if (data.looseStockKg !== undefined) {
+        const { value, error } = parseLooseStockKg(data.looseStockKg);
+        if (error) return error;
+        data.looseStockGrams = value;
+        delete data.looseStockKg;
+    }
+    return null;
+};
 
 const getAllProducts = async (req, res) => {
     try {
@@ -73,7 +94,7 @@ const getBasicProducts = async (req, res) => {
         const products = await Product.findAll({
             where,
             // image, mrp and category let the admin pick products from a catalog-style grid
-            attributes: ['id', 'name', 'price', 'mrp', 'stock', 'image', 'categoryId'],
+            attributes: ['id', 'name', 'price', 'mrp', 'stock', 'image', 'categoryId', 'pricePerKg', 'looseStockGrams'],
             include: [{ model: Category, as: 'category', attributes: ['id', 'name'] }],
             order: [['name', 'ASC']],
             limit: 200
@@ -97,6 +118,8 @@ const createProduct = async (req, res) => {
     if (data.mrp !== undefined && data.mrp !== '') data.mrp = parseFloat(data.mrp);
     if (data.stock) data.stock = parseInt(data.stock);
     if (data.priority !== undefined) data.priority = parseInt(data.priority) || 0;
+    const weightError = readWeightFields(data);
+    if (weightError) return res.status(400).json({ error: weightError });
 
     if (!data.retailerId) {
         data.retailerId = `wstore_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -135,6 +158,8 @@ const updateProduct = async (req, res) => {
         if (data.price) data.price = parseFloat(data.price);
         if (data.mrp !== undefined && data.mrp !== '') data.mrp = parseFloat(data.mrp);
         if (data.stock !== undefined) data.stock = parseInt(data.stock);
+        const weightError = readWeightFields(data);
+        if (weightError) return res.status(400).json({ error: weightError });
 
         if (data.priority !== undefined) {
             const newPriority = parseInt(data.priority) || 0;
@@ -180,6 +205,34 @@ const updateProduct = async (req, res) => {
         }
 
         res.json(item);
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+};
+
+/**
+ * Adds to or takes from a product's loose stock: { action: 'add' | 'deduct', kg }. Works on the current
+ * level in the database, so a sale made while the Inventory page was open isn't overwritten.
+ */
+const adjustLooseStock = async (req, res) => {
+    try {
+        const { action, kg } = req.body || {};
+        const grams = kgToGrams(kg);
+        if (!['add', 'deduct'].includes(action)) return res.status(400).json({ error: 'action must be add or deduct' });
+        if (!grams) return res.status(400).json({ error: 'Enter a weight in kg above 0, with up to 3 decimals' });
+
+        const where = await req.getScope({ id: req.params.id });
+        const result = await sequelize.transaction(async (transaction) => {
+            const item = await Product.findOne({ where, lock: transaction.LOCK.UPDATE, transaction });
+            if (!item) return { status: 404, error: 'Product not found' };
+            const current = item.looseStockGrams ?? 0;
+            const next = action === 'add' ? current + grams : current - grams;
+            if (next < 0) return { status: 409, error: `Only ${formatGrams(current)} of loose stock is left` };
+            await item.update({ looseStockGrams: next }, { transaction });
+            return { item };
+        });
+        if (result.error) return res.status(result.status).json({ error: result.error });
+        res.json(result.item);
     } catch (e) {
         res.status(500).json({ error: e.message });
     }
@@ -301,6 +354,7 @@ module.exports = {
     getBasicProducts,
     createProduct,
     updateProduct,
+    adjustLooseStock,
     deleteProduct,
     bulkUploadProducts,
     getProductMetaStatusController

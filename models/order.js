@@ -69,6 +69,18 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
       defaultValue: 'online'
     },
+    // 'delivery' or 'pickup' (collected at the store; manual orders only)
+    fulfilmentType: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'delivery'
+    },
+    // Set once a cancelled order's stock has gone back, so it can't go back twice
+    stockReturned: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false
+    },
     isNewCustomer: {
       type: DataTypes.BOOLEAN,
       defaultValue: false

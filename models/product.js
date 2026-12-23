@@ -32,6 +32,18 @@ module.exports = (sequelize, DataTypes) => {
     image: DataTypes.TEXT,
     categoryId: DataTypes.INTEGER,
     stock: DataTypes.INTEGER,
+    // Selling by weight in manual orders: null price = sold by the piece only
+    pricePerKg: {
+      type: DataTypes.FLOAT,
+      allowNull: true,
+      defaultValue: null
+    },
+    // Loose stock in whole grams, apart from the piece stock; null = not tracked
+    looseStockGrams: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      defaultValue: null
+    },
     branchId: DataTypes.INTEGER,
     retailerId: {
       type: DataTypes.STRING,

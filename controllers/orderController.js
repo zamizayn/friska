@@ -1,4 +1,4 @@
-const { Order, Customer, Product, Branch, Tenant, DeliveryBoy } = require('../models');
+const { Order, Customer, Product, Branch, Tenant, DeliveryBoy, sequelize } = require('../models');
 const { Op } = require('sequelize');
 const { getTenantConfig } = require('../utils/tenantHelpers');
 const { sendTemplateMessage, sendTextMessage, sendButtonMessage, uploadMedia, sendDocumentMessage } = require('../services/whatsappService');
@@ -7,7 +7,10 @@ const { generateOrdersReport } = require('../services/orderExportService');
 const orderService = require('../services/orderService');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes');
+const { isWeighed, priceWeighedItems, itemsSubtotal, WeightSaleError } = require('../utils/weightSale');
 const fs = require('fs');
+
+const FULFILMENT_TYPES = ['delivery', 'pickup'];
 
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
     const toRad = (deg) => (deg * Math.PI) / 180;
@@ -58,46 +61,91 @@ const createOrder = async (req, res) => {
         const branch = await loadBranchForOrder(req, res, req.body.branchId);
         if (branch === false) return;
 
-        // `total` from the form is the amount after discount. Add the delivery fee on top: the branch's
-        // automatic fee, unless the admin typed an override (including 0 to waive it).
-        const afterDiscount = Math.max(0, Number(req.body.total) || 0);
-        const { fee: autoFee, distanceKm } = calculateDeliveryFee({
-            branch, subtotal: afterDiscount, lat: req.body.deliveryLatitude, lng: req.body.deliveryLongitude
-        });
-        let deliveryFee = autoFee;
+        const { fulfilmentType = 'delivery' } = req.body;
+        if (!FULFILMENT_TYPES.includes(fulfilmentType)) {
+            return res.status(400).json({ error: `fulfilmentType must be one of: ${FULFILMENT_TYPES.join(', ')}` });
+        }
+        const pickup = fulfilmentType === 'pickup';
+
+        let feeOverride = null;
         const override = req.body.deliveryFee;
-        if (override !== undefined && override !== null && override !== '') {
-            deliveryFee = Number(override);
-            if (!Number.isFinite(deliveryFee) || deliveryFee < 0) {
+        if (!pickup && override !== undefined && override !== null && override !== '') {
+            feeOverride = Number(override);
+            if (!Number.isFinite(feeOverride) || feeOverride < 0) {
                 return res.status(400).json({ error: 'deliveryFee must be a number of 0 or more' });
             }
         }
 
-        const existingCustomer = await Customer.findOne({
-            where: { phone: req.body.customerPhone }
-        });
+        const requestItems = Array.isArray(req.body.items) ? req.body.items : [];
+        const hasWeighed = requestItems.some(isWeighed);
+        if (hasWeighed && !branch) return res.status(400).json({ error: 'Choose a branch to sell by weight' });
 
-        if (existingCustomer) {
-            await existingCustomer.update({
-                name: req.body.customerName || '',
-                lastInteraction: new Date()
-            });
-        } else {
-            await Customer.create({
-                phone: req.body.customerPhone,
-                name: req.body.customerName || '',
-                lastInteraction: new Date()
-            });
-        }
+        // The order, its customer and the loose stock it uses are saved together or not at all
+        const order = await sequelize.transaction(async (transaction) => {
+            let weighed = {};
+            let looseUsed = new Map();
+            // `total` from the form is the amount after discount
+            let afterDiscount = Math.max(0, Number(req.body.total) || 0);
 
-        const order = await Order.create({
-            ...req.body,
-            ...(req.user?.role === 'branch' ? { branchId: req.user.branchId } : {}),
-            source: 'manual',
-            total: afterDiscount + deliveryFee,
-            deliveryFee,
-            deliveryDistanceKm: distanceKm == null ? null : Math.round(distanceKm * 100) / 100,
-            isNewCustomer: !existingCustomer
+            if (hasWeighed) {
+                const products = await Product.findAll({
+                    where: { id: [...new Set(requestItems.filter(isWeighed).map(i => Number(i.id)).filter(Number.isInteger))] },
+                    order: [['id', 'ASC']],
+                    lock: transaction.LOCK.UPDATE,
+                    transaction
+                });
+                const priced = priceWeighedItems(requestItems, products, branch.id);
+                looseUsed = priced.looseUsed;
+                const subtotalBeforeTax = itemsSubtotal(priced.items);
+                weighed = { items: priced.items, subtotalBeforeTax };
+                afterDiscount = Math.max(0, subtotalBeforeTax - Math.max(0, Number(req.body.discountAmount) || 0));
+            }
+
+            // The delivery fee goes on top: the branch's automatic fee, unless the admin typed an override
+            // (including 0 to waive it). Collecting from the store has none.
+            const { fee: autoFee, distanceKm } = pickup
+                ? { fee: 0, distanceKm: null }
+                : calculateDeliveryFee({
+                    branch, subtotal: afterDiscount, lat: req.body.deliveryLatitude, lng: req.body.deliveryLongitude
+                });
+            const deliveryFee = feeOverride ?? autoFee;
+
+            const existingCustomer = await Customer.findOne({
+                where: { phone: req.body.customerPhone },
+                transaction
+            });
+
+            if (existingCustomer) {
+                await existingCustomer.update({
+                    name: req.body.customerName || '',
+                    lastInteraction: new Date()
+                }, { transaction });
+            } else {
+                await Customer.create({
+                    phone: req.body.customerPhone,
+                    name: req.body.customerName || '',
+                    lastInteraction: new Date()
+                }, { transaction });
+            }
+
+            const created = await Order.create({
+                ...req.body,
+                ...(req.user?.role === 'branch' ? { branchId: req.user.branchId } : {}),
+                ...weighed,
+                ...(pickup ? { address: null, formattedAddress: null, deliveryLatitude: null, deliveryLongitude: null } : {}),
+                source: 'manual',
+                fulfilmentType,
+                stockReturned: false,
+                total: afterDiscount + deliveryFee,
+                deliveryFee,
+                deliveryDistanceKm: distanceKm == null ? null : Math.round(distanceKm * 100) / 100,
+                isNewCustomer: !existingCustomer
+            }, { transaction });
+
+            for (const [id, grams] of looseUsed) {
+                await Product.decrement('looseStockGrams', { by: grams, where: { id }, transaction });
+            }
+            return created;
         });
 
         // Centralized post-order logic (Stock deduction, Offer tracking)
@@ -105,7 +153,7 @@ const createOrder = async (req, res) => {
 
         res.status(201).json(order);
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(e instanceof WeightSaleError ? e.status : 500).json({ error: e.message });
     }
 };
 
@@ -303,17 +351,7 @@ const updateOrderStatus = async (req, res) => {
         order.status = req.body.status;
         await order.save();
 
-        // Restock if cancelled
-        if (order.status === 'cancelled' && Array.isArray(order.items)) {
-            for (const item of order.items) {
-                if (item.id) {
-                    await Product.increment('stock', {
-                        by: item.quantity,
-                        where: { id: item.id }
-                    }).catch(e => console.error(`[Restock Error] Product ${item.id}:`, e.message));
-                }
-            }
-        }
+        if (order.status === 'cancelled') await orderService.returnStock(order);
 
         res.json(order);
 
@@ -382,17 +420,7 @@ const bulkUpdateOrderStatus = async (req, res) => {
         });
         for (const order of orders) {
             trySendStatusNotification(order, status);
-            // Restock if cancelled
-            if (status === 'cancelled' && Array.isArray(order.items)) {
-                for (const item of order.items) {
-                    if (item.id) {
-                        await Product.increment('stock', {
-                            by: item.quantity,
-                            where: { id: item.id }
-                        }).catch(e => console.error(`[Restock Error] Product ${item.id}:`, e.message));
-                    }
-                }
-            }
+            if (status === 'cancelled') await orderService.returnStock(order);
         }
 
         res.json({ updated: count });

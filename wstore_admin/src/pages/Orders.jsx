@@ -1,8 +1,10 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PackageOpen, Plus, User, MapPin, Trash2, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Minus, Tag, StickyNote, Globe, ClipboardList } from 'lucide-react';
+import { PackageOpen, Plus, User, MapPin, Trash2, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Tag, StickyNote, Globe, ClipboardList, Store } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import CustomerNoteModal from '../components/CustomerNoteModal';
+import ManualOrderProductCard from '../components/ManualOrderProductCard';
+import { formatGrams, isWeighed, itemGrams, lineAmount, quantityLabel } from '../weightSale';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -43,6 +45,8 @@ const parseCatalogDescription = (description) => {
     return items;
 };
 
+const pieceKey = (productId) => `piece-${productId}`;
+
 // Online = placed on WhatsApp or the web catalog; Manual = made in the admin
 function OrderSourceTag({ source }) {
     const manual = source === 'manual';
@@ -58,8 +62,25 @@ function OrderSourceTag({ source }) {
     );
 }
 
+const isPickup = (order) => order?.fulfilmentType === 'pickup';
+
+// Marks a manual order the customer collects from the store
+function PickupTag() {
+    return (
+        <span style={{
+            display: 'inline-flex', alignItems: 'center', gap: '4px', marginTop: '4px', padding: '2px 8px', borderRadius: '999px',
+            fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.3px', whiteSpace: 'nowrap',
+            background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0'
+        }}>
+            <Store size={11} /> Store pickup
+        </span>
+    );
+}
+
 // Delivery charge shown under an order's total in the order tables.
-function DeliveryFeeNote({ fee }) {
+function DeliveryFeeNote({ order }) {
+    if (isPickup(order)) return null;
+    const fee = order.deliveryFee;
     const amount = Number(fee) || 0;
     return (
         <div style={{ fontSize: '11px', fontWeight: 600, color: amount > 0 ? 'var(--text-muted)' : 'var(--success)' }}>
@@ -95,6 +116,8 @@ export default function Orders() {
     const [customerSearchResults, setCustomerSearchResults] = useState([]);
     const [customerSearchOpen, setCustomerSearchOpen] = useState(false);
     const searchTimeoutRef = useRef(null);
+    const weighingCount = useRef(0);
+    const [placingOrder, setPlacingOrder] = useState(false);
     const role = localStorage.getItem('adminRole');
     const [branches, setBranches] = useState([]);
     const defaultBranchId = role === 'branch'
@@ -126,6 +149,7 @@ export default function Orders() {
         status: 'pending',
         paymentMethod: 'Cash on Delivery',
         discountAmount: '',
+        fulfilmentType: 'delivery',
         branchId: defaultBranchId
     });
 
@@ -382,58 +406,60 @@ export default function Orders() {
         fetchOrders(pagination.page);
     };
 
+    // Lines are found by key: a product can be on the order once by the piece and several times by weight
     const addItem = (productId) => {
-        const prod = products.find(p => p.id === parseInt(productId));
-        if (!prod) return;
-
-        const existing = formData.items.find(item => item.id === prod.id);
-        if (existing) {
-            if (existing.stock != null && existing.quantity >= existing.stock) return;
-            setFormData({
-                ...formData,
-                items: formData.items.map(item => item.id === prod.id ? { ...item, quantity: item.quantity + 1 } : item)
-            });
-        } else {
-            if (prod.stock != null && prod.stock <= 0) return;
-            setFormData({
-                ...formData,
-                items: [...formData.items, {
-                    id: prod.id,
-                    name: prod.name,
-                    price: prod.price,
-                    quantity: 1,
-                    categoryName: prod.category?.name || 'Uncategorized',
-                    image: prod.image || null,
-                    stock: prod.stock ?? null
-                }]
-            });
-        }
+        const prod = products.find(p => p.id === productId);
+        if (!prod || (prod.stock != null && prod.stock <= 0)) return;
+        setFormData(prev => ({
+            ...prev,
+            items: [...prev.items, {
+                key: pieceKey(prod.id),
+                id: prod.id,
+                name: prod.name,
+                price: prod.price,
+                quantity: 1,
+                categoryName: prod.category?.name || 'Uncategorized',
+                image: prod.image || null,
+                stock: prod.stock ?? null
+            }]
+        }));
     };
 
-    const updateQty = (id, delta) => {
-        setFormData({
-            ...formData,
-            items: formData.items.map(item => {
-                if (item.id === id) {
-                    const max = item.stock != null ? item.stock : Infinity;
-                    const newQty = Math.min(max, Math.max(1, item.quantity + delta));
-                    return { ...item, quantity: newQty };
-                }
-                return item;
+    // Each weighing is its own line, so the invoice matches the scale readings
+    const addWeighing = (prod, grams) => {
+        weighingCount.current += 1;
+        const key = `weight-${weighingCount.current}`;
+        setFormData(prev => ({
+            ...prev,
+            items: [...prev.items, {
+                key,
+                id: prod.id,
+                name: prod.name,
+                unit: 'kg',
+                price: prod.pricePerKg,
+                quantity: grams / 1000,
+                categoryName: prod.category?.name || 'Uncategorized',
+                image: prod.image || null
+            }]
+        }));
+    };
+
+    const updateQty = (key, delta) => {
+        setFormData(prev => ({
+            ...prev,
+            items: prev.items.map(item => {
+                if (item.key !== key) return item;
+                const max = item.stock != null ? item.stock : Infinity;
+                return { ...item, quantity: Math.min(max, Math.max(1, item.quantity + delta)) };
             })
-        });
+        }));
     };
 
-    const removeItem = (id) => {
-        setFormData({
-            ...formData,
-            items: formData.items.filter(item => item.id !== id)
-        });
+    const removeItem = (key) => {
+        setFormData(prev => ({ ...prev, items: prev.items.filter(item => item.key !== key) }));
     };
 
-    const calculateTotal = () => {
-        return formData.items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-    };
+    const calculateTotal = () => formData.items.reduce((sum, item) => sum + lineAmount(item), 0);
 
     const canPickBranch = role === 'superadmin' || role === 'tenant';
     // Shown unless there is exactly one branch to use (or it is a branch login, which has its own)
@@ -443,7 +469,7 @@ export default function Orders() {
     const detailsStepNo = branchStepShown ? 3 : 2;
     const totalSteps = branchStepShown ? 3 : 2;
 
-    const blankOrder = (branchId) => ({ customerPhone: '', customerName: '', address: '', formattedAddress: '', items: [], status: 'pending', paymentMethod: 'Cash on Delivery', discountAmount: '', branchId });
+    const blankOrder = (branchId) => ({ customerPhone: '', customerName: '', address: '', formattedAddress: '', items: [], status: 'pending', paymentMethod: 'Cash on Delivery', discountAmount: '', fulfilmentType: 'delivery', branchId });
 
     // Opens the manual order. The branch step is skipped when there is nothing to choose:
     // a branch login, or a tenant with a single branch, goes straight to the products.
@@ -482,9 +508,10 @@ export default function Orders() {
     };
 
     // Live delivery fee quote for step 2 (branch rules, order amount after discount, address location)
+    const pickup = isPickup(formData);
     const afterDiscount = Math.max(0, calculateTotal() - (parseFloat(formData.discountAmount) || 0));
     useEffect(() => {
-        if (!modalOpen || orderStep !== 2) return;
+        if (!modalOpen || orderStep !== 2 || pickup) return;
         let cancelled = false;
         const timer = setTimeout(async () => {
             try {
@@ -505,36 +532,50 @@ export default function Orders() {
             }
         }, 300);
         return () => { cancelled = true; clearTimeout(timer); };
-    }, [modalOpen, orderStep, formData.branchId, afterDiscount, formData.deliveryLatitude, formData.deliveryLongitude]);
+    }, [modalOpen, orderStep, pickup, formData.branchId, afterDiscount, formData.deliveryLatitude, formData.deliveryLongitude]);
 
     const autoDeliveryFee = deliveryQuote?.fee ?? 0;
-    const deliveryFee = deliveryFeeInput === '' ? autoDeliveryFee : (parseFloat(deliveryFeeInput) || 0);
+    const deliveryFee = pickup ? 0 : deliveryFeeInput === '' ? autoDeliveryFee : (parseFloat(deliveryFeeInput) || 0);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (placingOrder) return;
         if (formData.items.length === 0) return alert('Please add at least one product');
 
         const subtotal = calculateTotal();
         const discountAmount = parseFloat(formData.discountAmount) || 0;
         const total = Math.max(0, subtotal - discountAmount);
-        await fetch(API_ENDPOINTS.ORDERS, {
-            method: 'POST',
-            headers: getHeaders(),
-            body: JSON.stringify({
-                ...formData,
-                // image and stock are only used by the product picker
-                items: formData.items.map(({ image, stock, ...item }) => item),
-                discountAmount, subtotalBeforeTax: subtotal, total,
-                // blank = let the server apply the branch's automatic fee
-                deliveryFee: deliveryFeeInput === '' ? undefined : (parseFloat(deliveryFeeInput) || 0)
-            })
-        });
+        setPlacingOrder(true);
+        try {
+            const res = await fetch(API_ENDPOINTS.ORDERS, {
+                method: 'POST',
+                headers: getHeaders(),
+                body: JSON.stringify({
+                    ...formData,
+                    // key, image and stock are only used by the product picker
+                    items: formData.items.map(({ key: _key, image: _image, stock: _stock, ...item }) => item),
+                    discountAmount, subtotalBeforeTax: subtotal, total,
+                    // blank = let the server apply the branch's automatic fee
+                    deliveryFee: pickup || deliveryFeeInput === '' ? undefined : (parseFloat(deliveryFeeInput) || 0)
+                })
+            });
+            if (!res.ok) {
+                // The order is kept on screen; refreshed products show the current prices and stock
+                const err = await res.json().catch(() => ({}));
+                fetchProducts(formData.branchId);
+                return alert(err.error || 'The order could not be placed. Please try again.');
+            }
+        } catch {
+            return alert('The order could not be placed. Check your connection, then check the orders list before trying again.');
+        } finally {
+            setPlacingOrder(false);
+        }
 
         setModalOpen(false);
         setOrderStep(1);
         setDeliveryFeeInput('');
         setDeliveryQuote(null);
-        setFormData({ customerPhone: '', customerName: '', address: '', formattedAddress: '', items: [], status: 'pending', paymentMethod: 'Cash on Delivery', discountAmount: '', branchId: defaultBranchId });
+        setFormData(blankOrder(defaultBranchId));
         setCustomerAddresses([]);
         setSelectedAddressId(null);
         setShowAddAddress(false);
@@ -589,7 +630,7 @@ export default function Orders() {
                         list.push(`- ${item.name} (x${item.quantity})`);
                     }
                 } else {
-                    list.push(`- ${item.name} (x${item.quantity})`);
+                    list.push(`- ${item.name} (${isWeighed(item) ? '' : 'x'}${quantityLabel(item)})`);
                 }
             });
             itemsList = '\n\n*Items:*\n' + list.join('\n');
@@ -774,6 +815,7 @@ export default function Orders() {
                                 <td>
                                     <div style={{ fontWeight: 700 }}>#{order.id}</div>
                                     <OrderSourceTag source={order.source} />
+                                    {isPickup(order) && <div><PickupTag /></div>}
                                 </td>
                                 <td>
                                     <div style={{ fontWeight: 700, fontSize: '15px' }}>
@@ -823,7 +865,7 @@ export default function Orders() {
                                 </td>
                                 <td>
                                     <div style={{ fontWeight: 700 }}>₹{order.total}</div>
-                                    <DeliveryFeeNote fee={order.deliveryFee} />
+                                    <DeliveryFeeNote order={order} />
                                 </td>
                                 <td>
                                     <select
@@ -899,13 +941,15 @@ export default function Orders() {
                                         <button className="btn-outline" style={{ padding: '6px', ...(order.customerNote ? { background: '#fef9c3', color: '#854d0e' } : {}) }} onClick={() => setNoteOrder(order)} title={order.customerNote ? 'Edit customer note' : 'Add customer note'}>
                                             <StickyNote size={16} />
                                         </button>
-                                        <button className="btn-outline" style={{ padding: '6px' }} onClick={() => {
-                                            setSelectedAddress(order.formattedAddress || order.address);
-                                            setSelectedRawAddress(order.address);
-                                            setAddressModalOpen(true);
-                                        }}>
-                                            <MapPin size={16} />
-                                        </button>
+                                        {!isPickup(order) && (
+                                            <button className="btn-outline" style={{ padding: '6px' }} onClick={() => {
+                                                setSelectedAddress(order.formattedAddress || order.address);
+                                                setSelectedRawAddress(order.address);
+                                                setAddressModalOpen(true);
+                                            }}>
+                                                <MapPin size={16} />
+                                            </button>
+                                        )}
                                     </div>
                                 </td>
                             </tr>
@@ -981,7 +1025,8 @@ export default function Orders() {
                 const visibleProducts = products.filter(p =>
                     (productCategory === 'all' || String(p.categoryId) === productCategory) &&
                     (!query || (p.name || '').toLowerCase().includes(query)));
-                const itemCount = formData.items.reduce((n, i) => n + i.quantity, 0);
+                // A weighing counts as one item
+                const itemCount = formData.items.reduce((n, i) => n + (isWeighed(i) ? 1 : i.quantity), 0);
                 const chip = (active) => ({
                     padding: '6px 14px', borderRadius: '999px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
                     border: `1px solid ${active ? 'var(--accent)' : 'var(--border-color)'}`,
@@ -1027,50 +1072,12 @@ export default function Orders() {
                                     </div>
                                 ) : (
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '16px' }}>
-                                        {visibleProducts.map(prod => {
-                                            const inCart = formData.items.find(i => i.id === prod.id);
-                                            const soldOut = prod.stock != null && prod.stock <= 0;
-                                            const atMax = inCart && prod.stock != null && inCart.quantity >= prod.stock;
-                                            return (
-                                                <div key={prod.id} style={{
-                                                    border: `2px solid ${inCart ? 'var(--accent)' : 'var(--border-color)'}`, borderRadius: '16px',
-                                                    overflow: 'hidden', background: 'white', display: 'flex', flexDirection: 'column', opacity: soldOut ? 0.6 : 1
-                                                }}>
-                                                    <div style={{ position: 'relative', aspectRatio: '1 / 1', background: '#f1f5f9' }}>
-                                                        {prod.image ? (
-                                                            <img src={prod.image} alt={prod.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                                        ) : (
-                                                            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-                                                                <PackageOpen size={36} style={{ opacity: 0.4 }} />
-                                                            </div>
-                                                        )}
-                                                        {soldOut && (
-                                                            <span style={{ position: 'absolute', top: '8px', left: '8px', background: '#fee2e2', color: '#991b1b', fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '999px' }}>Out of stock</span>
-                                                        )}
-                                                    </div>
-                                                    <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
-                                                        <div style={{ fontWeight: 700, fontSize: '14px', lineHeight: 1.3 }}>{prod.name}</div>
-                                                        <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                                                            <span style={{ fontWeight: 800 }}>₹{prod.price}</span>
-                                                            {prod.mrp > prod.price && <span style={{ fontSize: '12px', color: 'var(--text-muted)', textDecoration: 'line-through' }}>₹{prod.mrp}</span>}
-                                                        </div>
-                                                        <div style={{ marginTop: 'auto', paddingTop: '4px' }}>
-                                                            {inCart ? (
-                                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--accent-light)', borderRadius: '10px', padding: '4px' }}>
-                                                                    <button type="button" className="btn-outline" style={{ padding: '6px' }} onClick={() => inCart.quantity <= 1 ? removeItem(prod.id) : updateQty(prod.id, -1)}><Minus size={14} /></button>
-                                                                    <span style={{ fontWeight: 700 }}>{inCart.quantity}</span>
-                                                                    <button type="button" className="btn-outline" style={{ padding: '6px' }} disabled={atMax} onClick={() => updateQty(prod.id, 1)}><Plus size={14} /></button>
-                                                                </div>
-                                                            ) : (
-                                                                <button type="button" className="btn-outline" style={{ width: '100%', justifyContent: 'center' }} disabled={soldOut} onClick={() => addItem(prod.id)}>
-                                                                    <Plus size={14} /> Add
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
+                                        {visibleProducts.map(prod => (
+                                            <ManualOrderProductCard key={prod.id} product={prod}
+                                                pack={formData.items.find(i => i.key === pieceKey(prod.id))}
+                                                weighings={formData.items.filter(i => i.id === prod.id && isWeighed(i))}
+                                                onAddPiece={addItem} onChangeQty={updateQty} onAddWeight={addWeighing} onRemove={removeItem} />
+                                        ))}
                                     </div>
                                 )}
                             </div>
@@ -1104,6 +1111,24 @@ export default function Orders() {
                         <form onSubmit={handleSubmit}>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '32px' }}>
                                 <div>
+                                    <div className="input-group">
+                                        <label>How will the customer get it?</label>
+                                        <div style={{ display: 'flex', gap: '8px' }}>
+                                            {[['delivery', 'Delivery', Bike], ['pickup', 'Store pickup', Store]].map(([value, label, Icon]) => (
+                                                <button key={value} type="button" aria-pressed={formData.fulfilmentType === value}
+                                                    onClick={() => setFormData(prev => ({ ...prev, fulfilmentType: value }))}
+                                                    style={{
+                                                        flex: 1, padding: '10px', borderRadius: '10px', cursor: 'pointer', fontWeight: 700, fontSize: '13px',
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                                                        border: `2px solid ${formData.fulfilmentType === value ? 'var(--accent)' : 'var(--border-color)'}`,
+                                                        background: formData.fulfilmentType === value ? 'var(--accent-light)' : 'white',
+                                                        color: formData.fulfilmentType === value ? 'var(--accent)' : 'var(--text-main)'
+                                                    }}>
+                                                    <Icon size={16} /> {label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
                                     <div className="input-group" style={{ position: 'relative' }}>
                                         <label>Customer Phone (WhatsApp)</label>
                                         <input type="text" placeholder="Start typing phone number..." value={formData.customerPhone} onChange={e => handlePhoneSearch(e.target.value)} onBlur={() => setTimeout(() => setCustomerSearchOpen(false), 200)} required />
@@ -1128,6 +1153,7 @@ export default function Orders() {
                                         <label>Customer Name</label>
                                         <input type="text" placeholder="e.g. John Doe" value={formData.customerName} onChange={e => setFormData({ ...formData, customerName: e.target.value })} required />
                                     </div>
+                                    {!pickup && (<>
                                     {customerAddresses.length > 0 && (
                                         <div className="input-group">
                                             <label>Saved Addresses</label>
@@ -1216,6 +1242,7 @@ export default function Orders() {
                                         <label>Full Address</label>
                                         <textarea style={{ height: '100px' }} value={formData.address} onChange={e => { setSelectedAddressId(null); setFormData({ ...formData, address: e.target.value, deliveryLatitude: null, deliveryLongitude: null }); }} required />
                                     </div>
+                                    </>)}
                                     <div className="input-group">
                                         <label>Payment Mode</label>
                                         <select value={formData.paymentMethod} onChange={e => setFormData({ ...formData, paymentMethod: e.target.value })}>
@@ -1227,6 +1254,7 @@ export default function Orders() {
                                         <label>Discount Amount (₹)</label>
                                         <input type="number" min="0" step="0.01" placeholder="0" value={formData.discountAmount} onChange={e => setFormData({ ...formData, discountAmount: e.target.value })} />
                                     </div>
+                                    {!pickup && (
                                     <div className="input-group">
                                         <label>Delivery Fee (₹)</label>
                                         <input type="number" min="0" step="0.01" placeholder={`Auto: ₹${autoDeliveryFee}`} value={deliveryFeeInput} onChange={e => setDeliveryFeeInput(e.target.value)} />
@@ -1243,6 +1271,7 @@ export default function Orders() {
                                             </p>
                                         )}
                                     </div>
+                                    )}
                                     {orderBranch && (
                                         <div className="input-group">
                                             <label>Branch</label>
@@ -1263,7 +1292,7 @@ export default function Orders() {
                                     <div style={{ maxHeight: '300px', overflowY: 'auto', marginBottom: '24px' }}>
                                         {formData.items.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>No items selected. Go back to choose products.</p>}
                                         {formData.items.map(item => (
-                                            <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px', background: 'var(--bg-app)', borderRadius: '12px', marginBottom: '8px' }}>
+                                            <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px', background: 'var(--bg-app)', borderRadius: '12px', marginBottom: '8px' }}>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
                                                     {item.image ? (
                                                         <img src={item.image} alt={item.name} style={{ width: '44px', height: '44px', borderRadius: '10px', objectFit: 'cover', flexShrink: 0, background: '#f1f5f9' }} />
@@ -1274,15 +1303,19 @@ export default function Orders() {
                                                     )}
                                                     <div style={{ minWidth: 0 }}>
                                                         <p style={{ fontWeight: 600, fontSize: '14px' }}>{item.name}</p>
-                                                        <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>₹{item.price} x {item.quantity}</p>
+                                                        <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{isWeighed(item)
+                                                            ? `${formatGrams(itemGrams(item))} × ₹${item.price}/kg = ₹${lineAmount(item)}`
+                                                            : `₹${item.price} x ${item.quantity}`}</p>
                                                     </div>
                                                 </div>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                                    <div style={{ display: 'flex', gap: '4px' }}>
-                                                        <button type="button" className="btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateQty(item.id, -1)}>-</button>
-                                                        <button type="button" className="btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateQty(item.id, 1)}>+</button>
-                                                    </div>
-                                                    <button type="button" onClick={() => removeItem(item.id)} style={{ color: 'var(--danger)', background: 'none', border: 'none' }}><Trash2 size={16} /></button>
+                                                    {!isWeighed(item) && (
+                                                        <div style={{ display: 'flex', gap: '4px' }}>
+                                                            <button type="button" className="btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateQty(item.key, -1)}>-</button>
+                                                            <button type="button" className="btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateQty(item.key, 1)}>+</button>
+                                                        </div>
+                                                    )}
+                                                    <button type="button" onClick={() => removeItem(item.key)} style={{ color: 'var(--danger)', background: 'none', border: 'none' }}><Trash2 size={16} /></button>
                                                 </div>
                                             </div>
                                         ))}
@@ -1300,8 +1333,8 @@ export default function Orders() {
                                                 </div>
                                             )}
                                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', color: deliveryFee > 0 ? 'var(--text-muted)' : 'var(--success)' }}>
-                                                <span>Delivery Fee{deliveryFeeInput === '' && deliveryQuote?.distanceKm != null ? ` (${deliveryQuote.distanceKm} km)` : ''}</span>
-                                                <span>{deliveryFee > 0 ? `+₹${deliveryFee}` : 'Free (₹0)'}</span>
+                                                <span>{pickup ? 'Store pickup' : 'Delivery Fee'}{!pickup && deliveryFeeInput === '' && deliveryQuote?.distanceKm != null ? ` (${deliveryQuote.distanceKm} km)` : ''}</span>
+                                                <span>{pickup ? 'No delivery fee' : deliveryFee > 0 ? `+₹${deliveryFee}` : 'Free (₹0)'}</span>
                                             </div>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '18px', fontWeight: 800 }}>
                                                 <span>Total Amount</span>
@@ -1314,7 +1347,7 @@ export default function Orders() {
                             <div className="modal-actions" style={{ marginTop: '32px' }}>
                                 <button type="button" className="btn-outline" onClick={() => setOrderStep(1)}><ArrowLeft size={16} /> Back</button>
                                 <button type="button" className="btn-outline" style={{ flex: 1 }} onClick={() => setModalOpen(false)}>Cancel</button>
-                                <button type="submit" className="btn-primary" style={{ flex: 2, justifyContent: 'center' }}>Place Manual Order</button>
+                                <button type="submit" className="btn-primary" style={{ flex: 2, justifyContent: 'center' }} disabled={placingOrder}>{placingOrder ? 'Placing order...' : 'Place Manual Order'}</button>
                             </div>
                         </form>
                     </div>
@@ -1384,7 +1417,7 @@ export default function Orders() {
                                         <td>{format(new Date(order.createdAt), 'dd MMM yyyy, hh:mm a')}</td>
                                         <td>
                                             <div style={{ fontWeight: 700 }}>₹{order.total}</div>
-                                            <DeliveryFeeNote fee={order.deliveryFee} />
+                                            <DeliveryFeeNote order={order} />
                                         </td>
                                         <td>
                                             <span className={`status-pill ${order.status === 'delivered' ? 'success' : order.status === 'cancelled' ? 'danger' : 'warning'}`}>
@@ -1424,7 +1457,7 @@ export default function Orders() {
                             <div>
                                 <h3 style={{ marginBottom: '4px' }}>Order Details</h3>
                                 <p style={{ fontSize: '13px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    Order ID: #{viewingOrder.id} <OrderSourceTag source={viewingOrder.source} />
+                                    Order ID: #{viewingOrder.id} <OrderSourceTag source={viewingOrder.source} /> {isPickup(viewingOrder) && <PickupTag />}
                                 </p>
                             </div>
                             <button className="btn-outline" style={{ border: 'none', padding: '4px' }} onClick={() => setViewModalOpen(false)}>✕</button>
@@ -1484,7 +1517,7 @@ export default function Orders() {
                             <h4 style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px' }}>Location Details</h4>
                             <div style={{ background: 'var(--bg-app)', padding: '16px', borderRadius: '12px', fontSize: '13px', lineHeight: 1.5, border: '1px solid var(--border-color)' }}>
                                 <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>
-                                    📍 {viewingOrder.formattedAddress || viewingOrder.address}
+                                    {isPickup(viewingOrder) ? 'Collected from the store' : <>📍 {viewingOrder.formattedAddress || viewingOrder.address}</>}
                                 </div>
                                 {viewingOrder.distanceFromBranch != null && (
                                     <div style={{ marginTop: '8px', color: 'var(--accent)', fontWeight: 700, fontSize: '14px' }}>
@@ -1507,6 +1540,7 @@ export default function Orders() {
                             </div>
                         </div>
 
+                        {!isPickup(viewingOrder) && (
                         <div style={{ marginBottom: '24px' }}>
                             <h4 style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px' }}>Delivery Assignment</h4>
                             {viewingOrder.deliveryBoy ? (
@@ -1546,6 +1580,7 @@ export default function Orders() {
                                 <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Not assigned</div>
                             )}
                         </div>
+                        )}
 
                         <h4 style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '12px' }}>Ordered Items</h4>
                         <div style={{ border: '1px solid var(--border-color)', borderRadius: '16px', overflow: 'hidden', marginBottom: '32px' }}>
@@ -1574,8 +1609,10 @@ export default function Orders() {
                                         return (
                                             <tr key={i}>
                                                 <td style={{ padding: '12px 20px', border: 'none' }}>{item.name}</td>
-                                                <td style={{ padding: '12px 20px', border: 'none' }}>{item.quantity}</td>
-                                                <td style={{ padding: '12px 20px', border: 'none' }}>₹{item.price}</td>
+                                                <td style={{ padding: '12px 20px', border: 'none', whiteSpace: 'nowrap' }}>{isWeighed(item) ? quantityLabel(item) : item.quantity}</td>
+                                                <td style={{ padding: '12px 20px', border: 'none' }}>
+                                                    {isWeighed(item) ? <>₹{item.price}/kg <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>(₹{lineAmount(item)})</span></> : `₹${item.price}`}
+                                                </td>
                                             </tr>
                                         );
                                     })}
@@ -1593,6 +1630,7 @@ export default function Orders() {
                                             <td style={{ padding: '8px 20px', border: 'none' }}>-₹{viewingOrder.discountAmount}</td>
                                         </tr>
                                     )}
+                                    {!isPickup(viewingOrder) && (
                                     <tr style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
                                         <td colSpan="2" style={{ padding: '8px 20px', border: 'none' }}>
                                             Delivery Fee{viewingOrder.deliveryFee > 0 && viewingOrder.deliveryDistanceKm != null ? ` (${Number(viewingOrder.deliveryDistanceKm).toFixed(1)} km)` : ''}
@@ -1601,6 +1639,7 @@ export default function Orders() {
                                             {viewingOrder.deliveryFee > 0 ? `+₹${viewingOrder.deliveryFee}` : 'Free (₹0)'}
                                         </td>
                                     </tr>
+                                    )}
                                     <tr style={{ fontSize: '16px' }}>
                                         <td colSpan="2" style={{ padding: '12px 20px', border: 'none' }}>Total Amount</td>
                                         <td style={{ padding: '12px 20px', border: 'none' }}>₹{viewingOrder.total}</td>
@@ -1610,9 +1649,11 @@ export default function Orders() {
                         </div>
 
                         <div className="modal-actions" style={{ gap: '12px' }}>
-                            <button className="btn-outline" style={{ flex: 1, justifyContent: 'center', borderColor: '#25d366', color: '#25d366' }} onClick={() => handleForwardToDelivery(viewingOrder)}>
-                                <Send size={16} /> Forward to Delivery
-                            </button>
+                            {!isPickup(viewingOrder) && (
+                                <button className="btn-outline" style={{ flex: 1, justifyContent: 'center', borderColor: '#25d366', color: '#25d366' }} onClick={() => handleForwardToDelivery(viewingOrder)}>
+                                    <Send size={16} /> Forward to Delivery
+                                </button>
+                            )}
                             <button className="btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={() => setViewModalOpen(false)}>Close Details</button>
                         </div>
                     </div>

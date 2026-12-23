@@ -9,7 +9,7 @@ const product = (over = {}) => ({
 });
 const totals = { revenue: 1188, packs: 4, grams: 1340, packRevenue: 920, weightRevenue: 268 };
 const orders = {
-    codOrders: 1, onlinePaymentOrders: 0, cashReceived: 1188, accountReceived: 0, deliveryCharges: 0, completed: 1, pending: 0,
+    cashOrders: 1, accountOrders: 0, cashReceived: 1188, accountReceived: 0, deliveryCharges: 0, completed: 1, pending: 0,
     collected: 1188, collectedOnline: 0, collectedManual: 0, collectedCounter: 1188, pendingCollection: 0, offerApplied: 0
 };
 

@@ -389,6 +389,9 @@ const updatePaymentStatus = async (req, res) => {
         const order = await Order.findByPk(req.params.id);
         if (!order) return res.status(404).json({ error: 'Order not found' });
 
+        if (req.body.collectedVia !== undefined && !['cash', 'account'].includes(req.body.collectedVia)) {
+            return res.status(400).json({ error: 'Payment mode must be cash or account' });
+        }
         if (req.body.paymentStatus !== undefined) order.paymentStatus = req.body.paymentStatus;
         if (req.body.collectedVia !== undefined) order.collectedVia = req.body.collectedVia;
         await order.save();

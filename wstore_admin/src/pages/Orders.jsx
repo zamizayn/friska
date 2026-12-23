@@ -7,6 +7,7 @@ import CustomerNoteModal from '../components/CustomerNoteModal';
 import ManualOrderItemRow from '../components/ManualOrderItemRow';
 import ManualOrderProductCard from '../components/ManualOrderProductCard';
 import { isWeighed, lineAmount, quantityLabel } from '../weightSale';
+import { PAYMENT_MODES, paymentModeLabel } from '../paymentMode';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -116,7 +117,7 @@ export default function Orders() {
     const [cancellationReason, setCancellationReason] = useState('');
     const [orderToCancel, setOrderToCancel] = useState(null);
     const [paymentModalOpen, setPaymentModalOpen] = useState(false);
-    const [orderToMarkPaid, setOrderToMarkPaid] = useState(null);
+    const [paymentOrderId, setPaymentOrderId] = useState(null);
     const [paymentModalMode, setPaymentModalMode] = useState('mark-paid');
     const [customerSearchResults, setCustomerSearchResults] = useState([]);
     const [customerSearchOpen, setCustomerSearchOpen] = useState(false);
@@ -316,7 +317,7 @@ export default function Orders() {
 
     const updatePaymentStatus = async (id, newPaymentStatus) => {
         if (newPaymentStatus === 'paid') {
-            setOrderToMarkPaid(id);
+            setPaymentOrderId(id);
             setPaymentModalMode('mark-paid');
             setPaymentModalOpen(true);
             return;
@@ -333,23 +334,26 @@ export default function Orders() {
         }
     };
 
-    const confirmPaid = async (collectedVia) => {
-        await fetch(`${API_ENDPOINTS.ORDERS}/${orderToMarkPaid}/payment-status`, {
+    // Saves the mode chosen in the payment dialog, and marks the order paid if that is what it was opened for
+    const savePaymentMode = async (collectedVia) => {
+        const changes = paymentModalMode === 'mark-paid' ? { paymentStatus: 'paid', collectedVia } : { collectedVia };
+        const res = await fetch(`${API_ENDPOINTS.ORDERS}/${paymentOrderId}/payment-status`, {
             method: 'PUT',
             headers: getHeaders(),
-            body: JSON.stringify({ paymentStatus: 'paid', collectedVia })
+            body: JSON.stringify(changes)
         });
+        if (!res.ok) return alert('Could not save the payment mode. Please try again.');
         setPaymentModalOpen(false);
-        setOrderToMarkPaid(null);
+        setPaymentOrderId(null);
         fetchOrders(pagination.page);
-        if (viewingOrder && viewingOrder.id === orderToMarkPaid) {
-            setViewingOrder({ ...viewingOrder, paymentStatus: 'paid', collectedVia });
+        if (viewingOrder && viewingOrder.id === paymentOrderId) {
+            setViewingOrder({ ...viewingOrder, ...changes });
         }
     };
 
-    const openPaymentViaEditor = (id) => {
-        setOrderToMarkPaid(id);
-        setPaymentModalMode('update-via');
+    const openPaymentModeEditor = (id) => {
+        setPaymentOrderId(id);
+        setPaymentModalMode('change-mode');
         setPaymentModalOpen(true);
     };
 
@@ -594,7 +598,7 @@ export default function Orders() {
         const customerPhone = order.customerPhone;
         const address = order.formattedAddress || order.address;
         const mapLink = order.address?.startsWith('http') ? order.address : '';
-        const paymentMethod = order.paymentMethod || 'COD';
+        const paymentMethod = paymentModeLabel(order);
         
         const paymentStatus = String(order.paymentStatus || '').toLowerCase();
         const amountToCollect = paymentStatus !== 'paid' ? (order.total || 0) : 0;
@@ -811,7 +815,10 @@ export default function Orders() {
                                 </td>
                                 <td>
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                        <div style={{ fontSize: '13px', fontWeight: 600 }}>{order.paymentMethod || 'COD'}</div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
+                                            {paymentModeLabel(order)}
+                                            <button onClick={() => openPaymentModeEditor(order.id)} style={{ fontSize: '13px', color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px', lineHeight: 1 }} title="Change payment mode" aria-label={`Change payment mode of order ${order.id}`}>✎</button>
+                                        </div>
                                         <select
                                             className={`status-pill ${order.paymentStatus === 'paid' ? 'success' : 'warning'}`}
                                             value={order.paymentStatus || 'unpaid'}
@@ -821,22 +828,6 @@ export default function Orders() {
                                             <option value="unpaid">Unpaid</option>
                                             <option value="paid">Paid</option>
                                         </select>
-                                        {order.paymentStatus === 'paid' && (
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                {order.collectedVia ? (
-                                                    <>
-                                                        <span style={{ fontSize: '10px', fontWeight: 600, color: '#16a34a', background: 'rgba(22,163,74,0.1)', padding: '1px 6px', borderRadius: '4px', textTransform: 'capitalize' }}>
-                                                            {order.collectedVia}
-                                                        </span>
-                                                        <button onClick={() => openPaymentViaEditor(order.id)} style={{ fontSize: '11px', color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer', padding: 0, lineHeight: 1 }} title="Change mode">✎</button>
-                                                    </>
-                                                ) : (
-                                                    <button onClick={() => openPaymentViaEditor(order.id)} style={{ fontSize: '9px', color: 'var(--accent)', background: 'none', border: '1px dashed var(--accent)', borderRadius: '4px', padding: '1px 6px', cursor: 'pointer' }}>
-                                                        + Mode
-                                                    </button>
-                                                )}
-                                            </div>
-                                        )}
                                         {order.paymentTransactionId && (
                                             <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
                                                 ID: {order.paymentTransactionId}
@@ -1168,8 +1159,8 @@ export default function Orders() {
                                     <div className="input-group">
                                         <label>Payment Mode</label>
                                         <select value={formData.paymentMethod} onChange={e => setFormData({ ...formData, paymentMethod: e.target.value })}>
-                                            <option value="Cash on Delivery">Cash on Delivery</option>
-                                            <option value="Online Payment">Online Payment</option>
+                                            <option value="Cash on Delivery">Cash</option>
+                                            <option value="Online Payment">Account (online payment)</option>
                                         </select>
                                     </div>
                                     <div className="input-group">
@@ -1399,7 +1390,7 @@ export default function Orders() {
                                         {viewingOrder.paymentStatus || 'unpaid'}
                                     </span>
                                     <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                                        Mode: <span style={{ color: 'var(--accent)' }}>{viewingOrder.paymentMethod || 'N/A'}</span>
+                                        Mode: <span style={{ color: 'var(--accent)' }}>{paymentModeLabel(viewingOrder)}</span>
                                     </div>
                                     {viewingOrder.appliedOfferCode && (
                                         <div style={{ fontSize: '12px', background: '#ecfdf5', color: '#059669', padding: '4px 8px', borderRadius: '6px', fontWeight: 700, border: '1px dashed #10b981', display: 'inline-block', alignSelf: 'flex-start' }}>
@@ -1579,14 +1570,15 @@ export default function Orders() {
             {paymentModalOpen && (
                 <div className="modal-overlay active">
                     <div className="modal" style={{ maxWidth: '400px' }}>
-                        <h3>{paymentModalMode === 'mark-paid' ? 'Mark as Paid' : 'Update Payment Mode'}</h3>
+                        <h3>{paymentModalMode === 'mark-paid' ? 'Mark as Paid' : 'Change Payment Mode'}</h3>
                         <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: '12px 0 24px' }}>
                             {paymentModalMode === 'mark-paid' ? 'How was the payment collected?' : 'Select the payment mode'}
                         </p>
                         <div className="modal-actions" style={{ marginTop: '8px' }}>
-                            <button className="btn-outline" style={{ flex: 1 }} onClick={() => { setPaymentModalOpen(false); setOrderToMarkPaid(null); }}>Cancel</button>
-                            <button className="btn-primary" style={{ flex: 1 }} onClick={() => confirmPaid('cash')}>Cash</button>
-                            <button className="btn-primary" style={{ flex: 1, background: 'var(--accent)' }} onClick={() => confirmPaid('account')}>Account</button>
+                            <button className="btn-outline" style={{ flex: 1 }} onClick={() => { setPaymentModalOpen(false); setPaymentOrderId(null); }}>Cancel</button>
+                            {PAYMENT_MODES.map(([mode, label]) => (
+                                <button key={mode} className="btn-primary" style={{ flex: 1 }} onClick={() => savePaymentMode(mode)}>{label}</button>
+                            ))}
                         </div>
                     </div>
                 </div>

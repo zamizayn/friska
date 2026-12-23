@@ -3,10 +3,10 @@ import { Banknote, Bike, CheckCircle, ClipboardList, Clock, CreditCard, Globe, S
 const count = (value) => (value || 0).toLocaleString();
 const rupees = (value) => `₹${(value || 0).toLocaleString()}`;
 
-// Orders by payment method, and money by the Cash / Account choice made when marking them paid
+// By payment mode: Cash or Account, as shown on each order
 const PAYMENT_CARDS = [
-    { key: 'codOrders', label: 'Cash on Delivery Orders', show: count, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
-    { key: 'onlinePaymentOrders', label: 'Online Payment Orders', show: count, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' },
+    { key: 'cashOrders', label: 'Cash Orders', show: count, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
+    { key: 'accountOrders', label: 'Account Orders', show: count, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' },
     { key: 'cashReceived', label: 'Cash Received', show: rupees, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
     { key: 'accountReceived', label: 'Account Received', show: rupees, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' },
     { key: 'deliveryCharges', label: 'Delivery Charges', show: rupees, icon: Bike, color: '#0f766e', bg: '#ccfbf1' }

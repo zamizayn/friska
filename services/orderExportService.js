@@ -2,6 +2,7 @@ const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
 const { isWeighed, quantityLabel } = require('../utils/weightSale');
+const { paymentMode } = require('./paymentSummary');
 
 const fontDir = path.join(__dirname, 'fonts');
 const fontRegular = path.join(fontDir, 'NotoSans-Regular.ttf');
@@ -193,11 +194,11 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 { label: 'Counter Sales Received', value: rupees(summary.counterReceived), color: '#6d28d9', bg: '#f5f3ff' }
             ], sourceY);
 
-            // Orders by payment method, and where the money went, as on the Orders page
+            // Orders and money received by payment mode, as on the Orders page
             const paymentY = sourceY + smallBoxH + 10;
             drawBoxes([
-                { label: 'Cash on Delivery Orders', value: String(summary.codOrders ?? 0), color: '#b45309', bg: '#fef3c7' },
-                { label: 'Online Payment Orders', value: String(summary.onlinePaymentOrders ?? 0), color: '#0e7490', bg: '#ecfeff' },
+                { label: 'Cash Orders', value: String(summary.cashOrders ?? 0), color: '#b45309', bg: '#fef3c7' },
+                { label: 'Account Orders', value: String(summary.accountOrders ?? 0), color: '#0e7490', bg: '#ecfeff' },
                 { label: 'Cash Received', value: rupees(summary.cashReceived), color: '#b45309', bg: '#fef3c7' },
                 { label: 'Account Received', value: rupees(summary.accountReceived), color: '#0e7490', bg: '#ecfeff' }
             ], paymentY);
@@ -205,7 +206,7 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
             let tableTop = paymentY + smallBoxH + 25;
 
             const tableHeader = ['#', 'Customer', 'Phone', 'Items', 'Delivery', 'Amount', 'Payment', 'Date & Time'];
-            const colWidths = [30, 62, 58, 90, 46, 55, 50, 104];
+            const colWidths = [30, 62, 58, 82, 46, 55, 58, 104];
             const colStarts = [];
             let curX = 50;
             colWidths.forEach((w) => {
@@ -242,7 +243,6 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
                 const total = parseFloat(order.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
                 const deliveryFee = parseFloat(order.deliveryFee || 0);
                 const deliveryText = order.fulfilmentType === 'pickup' ? 'Pickup' : deliveryFee > 0 ? deliveryFee.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '-';
-                const paymentMethod = order.paymentMethod || '-';
                 const paymentStatus = order.paymentStatus || 'unpaid';
                 const dateStr = order.createdAt ? formatISTDate(order.createdAt) : '-';
 
@@ -305,8 +305,8 @@ const generateOrdersReport = async (orders, filters, branch, summary) => {
 
                 // Payment status
                 const pmtColor = paymentStatus === 'paid' ? successColor : warningColor;
-                const pmtLabel = paymentStatus === 'paid' && order.collectedVia
-                    ? `Paid (${order.collectedVia.charAt(0).toUpperCase() + order.collectedVia.slice(1)})`
+                const pmtLabel = paymentStatus === 'paid'
+                    ? `Paid (${paymentMode(order) === 'account' ? 'Account' : 'Cash'})`
                     : paymentStatus.charAt(0).toUpperCase() + paymentStatus.slice(1);
                 pickFont(doc, 'bold', pmtLabel);
                 doc.fontSize(7).fillColor(pmtColor);

@@ -1,30 +1,30 @@
 const { Op, fn, col } = require('sequelize');
 
 // How a customer chose to pay online: 'Online Payment' in WhatsApp and the web admin, 'Prepaid' in
-// the mobile admin app. Everything else is cash on delivery, including old orders with no method
-// saved, which the Orders page also shows as COD.
+// the mobile admin app. Everything else ('Cash on Delivery', 'Cash' at the counter, and old orders
+// with no method saved) is cash.
 const ONLINE_METHODS = ['Online Payment', 'Prepaid'];
 
 /**
- * Where a paid order's money went: 'cash' or 'account', as chosen when it was marked paid. Orders
- * marked paid without that choice (older ones, and from the mobile app) go by how the customer
- * chose to pay.
+ * How an order is paid, as staff see it: 'cash' or 'account'. Staff choose it when marking an order
+ * paid, or with the edit button on the Orders page. Until they do, it follows how the customer chose
+ * to pay. wstore_admin/src/paymentMode.js keeps a copy of this rule, so change them together.
  */
-const receivedIn = ({ collectedVia, paymentMethod }) => {
+const paymentMode = ({ collectedVia, paymentMethod }) => {
     if (collectedVia === 'cash' || collectedVia === 'account') return collectedVia;
     return ONLINE_METHODS.includes(paymentMethod) ? 'account' : 'cash';
 };
 
 /**
- * Totals for `rows`, which are { paymentMethod, paymentStatus, collectedVia, orders, amount }
- * groups. Order counts are by payment method and cover every order; received amounts are by where
- * the money went and cover only paid orders.
+ * Totals by payment mode for `rows`, which are { paymentMethod, paymentStatus, collectedVia, orders,
+ * amount } groups. Counts cover every order; received amounts only the paid ones.
  */
 const summarizePayments = (rows) => {
-    const summary = { codOrders: 0, onlinePaymentOrders: 0, cashReceived: 0, accountReceived: 0 };
+    const summary = { cashOrders: 0, accountOrders: 0, cashReceived: 0, accountReceived: 0 };
     for (const row of rows) {
-        summary[ONLINE_METHODS.includes(row.paymentMethod) ? 'onlinePaymentOrders' : 'codOrders'] += Number(row.orders) || 0;
-        if (row.paymentStatus === 'paid') summary[`${receivedIn(row)}Received`] += Number(row.amount) || 0;
+        const mode = paymentMode(row);
+        summary[`${mode}Orders`] += Number(row.orders) || 0;
+        if (row.paymentStatus === 'paid') summary[`${mode}Received`] += Number(row.amount) || 0;
     }
     return summary;
 };
@@ -40,4 +40,4 @@ const getPaymentSummary = async (Order, where) => summarizePayments(await Order.
     raw: true
 }));
 
-module.exports = { summarizePayments, getPaymentSummary };
+module.exports = { paymentMode, summarizePayments, getPaymentSummary };

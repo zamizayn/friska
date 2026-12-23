@@ -74,8 +74,8 @@ const salesBoxes = (totals, saleType) => {
 // The same cards as on the Orders page
 const orderBoxes = (s) => [
     [
-        { label: 'Cash on Delivery Orders', value: String(s.codOrders), color: '#b45309', bg: '#fef3c7' },
-        { label: 'Online Payment Orders', value: String(s.onlinePaymentOrders), color: '#0e7490', bg: '#ecfeff' },
+        { label: 'Cash Orders', value: String(s.cashOrders), color: '#b45309', bg: '#fef3c7' },
+        { label: 'Account Orders', value: String(s.accountOrders), color: '#0e7490', bg: '#ecfeff' },
         { label: 'Cash Received', value: orderRupees(s.cashReceived), color: '#b45309', bg: '#fef3c7' },
         { label: 'Account Received', value: orderRupees(s.accountReceived), color: '#0e7490', bg: '#ecfeff' },
         { label: 'Delivery Charges', value: orderRupees(s.deliveryCharges), color: '#0f766e', bg: '#ccfbf1' }

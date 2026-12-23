@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { TrendingUp, ShoppingBag, Scale, IndianRupee, Search, Calendar, Filter, ArrowUpDown } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { API_ENDPOINTS, getHeaders } from '../apiConfig';
 import { formatGrams } from '../weightSale';
+import OrderSummaryCards from '../components/OrderSummaryCards';
 
 // What each sale type shows: everything, packs only, or weighed sales only
 const SALE_TYPES = [['all', 'All'], ['packed', 'Packed'], ['weight', 'By weight']];
 const rupees = (amount) => `₹${Math.round(amount).toLocaleString()}`;
 
 export default function ProductSales() {
+    const role = localStorage.getItem('adminRole');
     const [salesData, setSalesData] = useState([]);
+    const [orderSummary, setOrderSummary] = useState(null);
+    const [summaryError, setSummaryError] = useState(false);
+    const latestRequest = useRef(0);
     const [products, setProducts] = useState([]);
     const [tenants, setTenants] = useState([]);
     const [branches, setBranches] = useState([]);
@@ -18,7 +23,7 @@ export default function ProductSales() {
     const [selectedProductId, setSelectedProductId] = useState('all');
     const [saleType, setSaleType] = useState('all');
     const [selectedTenantId, setSelectedTenantId] = useState('');
-    const [selectedBranchId, setSelectedBranchId] = useState('');
+    const [selectedBranchId, setSelectedBranchId] = useState(() => role === 'superadmin' ? '' : localStorage.getItem('selectedBranchId') || '');
     const today = new Date().toLocaleDateString('en-CA');
     const [startDate, setStartDate] = useState(today);
     const [endDate, setEndDate] = useState(today);
@@ -26,7 +31,6 @@ export default function ProductSales() {
     const itemsPerPage = 10;
     
     const navigate = useNavigate();
-    const role = localStorage.getItem('adminRole');
 
     const fetchTenants = async () => {
         if (role !== 'superadmin') return;
@@ -47,24 +51,40 @@ export default function ProductSales() {
         } catch (e) { console.error(e); }
     };
 
-    const fetchSalesData = async () => {
-        setLoading(true);
+    // The order cards from the Orders page, for the same dates and branch as the product sales
+    const fetchOrderSummary = async (params, isLatest) => {
+        let summary = null;
         try {
-            let url = `${API_ENDPOINTS.PRODUCT_SALES}?`;
-            if (selectedTenantId) url += `tenantId=${selectedTenantId}&`;
-            if (selectedBranchId) url += `branchId=${selectedBranchId}&`;
-            if (startDate) url += `startDate=${startDate}&`;
-            if (endDate) url += `endDate=${endDate}&`;
+            const res = await fetch(`${API_ENDPOINTS.ORDERS}/summary?${params}`, { headers: getHeaders() });
+            if (res.ok) summary = await res.json();
+        } catch (e) {
+            console.error('Failed to fetch order totals:', e);
+        }
+        if (!isLatest()) return;
+        setOrderSummary(summary);
+        setSummaryError(!summary);
+    };
 
-            const res = await fetch(url, { headers: getHeaders() });
+    const fetchSalesData = async () => {
+        // Answers can arrive out of order when the filters change quickly; only the last one counts
+        const request = ++latestRequest.current;
+        const isLatest = () => request === latestRequest.current;
+        const params = new URLSearchParams(Object.entries({
+            tenantId: selectedTenantId, branchId: selectedBranchId, startDate, endDate
+        }).filter(([, value]) => value));
+
+        setLoading(true);
+        fetchOrderSummary(params, isLatest);
+        try {
+            const res = await fetch(`${API_ENDPOINTS.PRODUCT_SALES}?${params}`, { headers: getHeaders() });
             if (res.status === 401) return navigate('/login');
-            
+
             const data = await res.json();
-            setSalesData(Array.isArray(data) ? data : []);
+            if (isLatest()) setSalesData(Array.isArray(data) ? data : []);
         } catch (e) {
             console.error('Failed to fetch product sales:', e);
         } finally {
-            setLoading(false);
+            if (isLatest()) setLoading(false);
         }
     };
 
@@ -84,12 +104,6 @@ export default function ProductSales() {
     useEffect(() => {
         if (role === 'superadmin') fetchTenants();
         if (role === 'tenant') fetchBranchesList();
-        
-        // Use global selection from localStorage if on page load
-        const globalBranchId = localStorage.getItem('selectedBranchId');
-        if (globalBranchId && role !== 'superadmin') {
-            setSelectedBranchId(globalBranchId);
-        }
     }, [role]);
 
     useEffect(() => {
@@ -212,6 +226,13 @@ export default function ProductSales() {
                     </div>
                 </div>
             </div>
+
+            <h3 style={{ fontSize: '18px' }}>Orders</h3>
+            <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '2px 0 16px' }}>Every order for the dates and branch above, as on the Orders page</p>
+            {summaryError && (
+                <p role="alert" style={{ fontSize: '13px', color: '#b91c1c', marginBottom: '16px' }}>Could not load the order totals. Press Apply to try again.</p>
+            )}
+            <OrderSummaryCards summary={orderSummary} />
 
             <div className="sales-grid">
                 <div className="main-stats">

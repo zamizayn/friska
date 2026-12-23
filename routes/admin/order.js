@@ -5,6 +5,7 @@ const orderController = require('../../controllers/orderController');
 router.get('/', orderController.getAllOrders);
 router.put('/bulk-status', orderController.bulkUpdateOrderStatus);
 router.get('/export/pdf', orderController.exportOrdersPdf);
+router.get('/summary', orderController.getOrdersSummary);
 router.get('/:id', orderController.getOrderById);
 router.post('/delivery-fee-quote', orderController.quoteDeliveryFee);
 router.post('/', orderController.createOrder);

@@ -5,6 +5,7 @@ const { sendTemplateMessage, sendTextMessage, sendButtonMessage, uploadMedia, se
 const { generateInvoice } = require('../services/invoiceService');
 const { generateOrdersReport } = require('../services/orderExportService');
 const { getPaymentSummary } = require('../services/paymentSummary');
+const { getOrderSummary } = require('../services/orderSummary');
 const orderService = require('../services/orderService');
 const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes');
@@ -180,26 +181,35 @@ const getOrderById = async (req, res) => {
     }
 };
 
+// The orders a page's filters ask for, within what the login may see. The list, its PDF and the
+// summary cards all use this, so their figures match for the same filters.
+const orderFilters = async (req) => {
+    const { status, branchId, search, startDate, endDate } = req.query;
+    // For a tenant login, getScope already narrows to branchId when the branch is theirs
+    const where = await req.getScope();
+    if (branchId && req.user.role === 'superadmin') where.branchId = branchId;
+    if (branchId && req.user.role === 'branch') where.branchId = req.user.branchId;
+    if (status) where.status = status;
+    if (search) {
+        where[Op.or] = [
+            { id: isNaN(search) ? -1 : parseInt(search) },
+            { customerPhone: { [Op.iLike]: `%${search}%` } }
+        ];
+    }
+    if (startDate || endDate) {
+        where.createdAt = {};
+        if (startDate) where.createdAt[Op.gte] = new Date(startDate);
+        if (endDate) where.createdAt[Op.lte] = new Date(new Date(endDate).setHours(23, 59, 59, 999));
+    }
+    return where;
+};
+
 const getAllOrders = async (req, res) => {
     try {
-        const { page = 1, limit = 10, status, branchId, search, startDate, endDate } = req.query;
+        const { page = 1, limit = 10 } = req.query;
         const offset = (parseInt(page) - 1) * parseInt(limit);
 
-        const where = await req.getScope();
-
-        if (status) where.status = status;
-        if (branchId) where.branchId = branchId;
-        if (search) {
-            where[Op.or] = [
-                { id: isNaN(search) ? -1 : parseInt(search) },
-                { customerPhone: { [Op.iLike]: `%${search}%` } }
-            ];
-        }
-        if (startDate || endDate) {
-            where.createdAt = {};
-            if (startDate) where.createdAt[Op.gte] = new Date(startDate);
-            if (endDate) where.createdAt[Op.lte] = new Date(new Date(endDate).setHours(23, 59, 59, 999));
-        }
+        const where = await orderFilters(req);
 
         const { count, rows } = await Order.findAndCountAll({
             where,
@@ -228,25 +238,6 @@ const getAllOrders = async (req, res) => {
             return { ...plain, distanceFromBranch: distance };
         });
 
-        // As in the PDF export, cancelled orders only count in the amounts when filtered for
-        const amountWhere = { ...where, status: where.status || { [Op.ne]: 'cancelled' } };
-        const received = async (source) => await Order.sum('total', {
-            where: { ...amountWhere, paymentStatus: 'paid', ...(source ? { source } : {}) }
-        }) || 0;
-        const stats = {
-            completed: await Order.count({ where: { ...where, status: 'delivered' } }),
-            pending: await Order.count({ where: { ...where, status: { [Op.in]: ['pending', 'shipped'] } } }),
-            collected: await received(),
-            // The same amount received, split by where the order came from
-            collectedOnline: await received('online'),
-            collectedManual: await received('manual'),
-            collectedCounter: await received(COUNTER_SOURCE),
-            pendingCollection: await Order.sum('total', { where: { ...amountWhere, paymentStatus: { [Op.or]: ['unpaid', null, { [Op.ne]: 'paid' }] } } }) || 0,
-            offerApplied: await Order.sum('discountAmount', { where: amountWhere }) || 0,
-            deliveryCharges: await Order.sum('deliveryFee', { where: amountWhere }) || 0,
-            ...await getPaymentSummary(Order, where)
-        };
-
         // The business's note about each customer, shown alongside their orders
         const data = await attachNotes(dataWithDistance, req.user, {
             phoneOf: o => o.customerPhone, branchTenantOf: o => o.branch?.tenantId
@@ -257,32 +248,29 @@ const getAllOrders = async (req, res) => {
             total: count,
             page: parseInt(page),
             totalPages: Math.ceil(count / limit),
-            summary: stats
+            summary: await getOrderSummary(Order, where)
         });
     } catch (e) {
         res.status(500).json({ error: e.message });
     }
 };
 
+// Only the summary cards, for pages that don't list the orders
+const getOrdersSummary = async (req, res) => {
+    try {
+        res.json(await getOrderSummary(Order, await orderFilters(req)));
+    } catch (e) {
+        console.error('Failed to load the order summary:', e.message);
+        res.status(500).json({ error: 'Could not load the order totals. Please try again.' });
+    }
+};
+
 const exportOrdersPdf = async (req, res) => {
     try {
-        const { status, branchId, search, startDate, endDate } = req.query;
-        const where = await req.getScope();
-
+        const { status, branchId, startDate, endDate } = req.query;
+        const where = await orderFilters(req);
         // Cancelled orders are only exported when asked for
         where.status = status || { [Op.ne]: 'cancelled' };
-        if (branchId) where.branchId = branchId;
-        if (search) {
-            where[Op.or] = [
-                { id: isNaN(search) ? -1 : parseInt(search) },
-                { customerPhone: { [Op.iLike]: `%${search}%` } }
-            ];
-        }
-        if (startDate || endDate) {
-            where.createdAt = {};
-            if (startDate) where.createdAt[Op.gte] = new Date(startDate);
-            if (endDate) where.createdAt[Op.lte] = new Date(new Date(endDate).setHours(23, 59, 59, 999));
-        }
 
         const orders = await Order.findAll({
             where,
@@ -505,6 +493,7 @@ module.exports = {
     quoteDeliveryFee,
     getOrderById,
     getAllOrders,
+    getOrdersSummary,
     updateOrderStatus,
     updatePaymentStatus,
     bulkUpdateOrderStatus,

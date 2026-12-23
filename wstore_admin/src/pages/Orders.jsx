@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PackageOpen, Plus, User, MapPin, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, CheckCircle, Wallet, CreditCard, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Tag, Scale, StickyNote, Globe, ClipboardList, Store, Banknote, Smartphone } from 'lucide-react';
+import { PackageOpen, Plus, User, MapPin, IndianRupee, Copy, Check, Eye, Search, Filter, Calendar, Clock, X, TrendingUp, RotateCcw, Send, Bike, FileText, ShoppingBag, ArrowLeft, ArrowRight, Scale, StickyNote, Store } from 'lucide-react';
 import Pagination from '../components/Pagination';
+import OrderSummaryCards from '../components/OrderSummaryCards';
 import CustomerNoteModal from '../components/CustomerNoteModal';
 import ManualOrderItemRow from '../components/ManualOrderItemRow';
 import ManualOrderProductCard from '../components/ManualOrderProductCard';
@@ -45,9 +46,6 @@ const parseCatalogDescription = (description) => {
     }
     return items;
 };
-
-// The summary cards: four in a row, fewer when they would be narrower than 240px
-const SUMMARY_COLUMNS = 'repeat(auto-fit, minmax(max(240px, calc((100% - 72px) / 4)), 1fr))';
 
 // Where an order came from. Online = placed on WhatsApp or the web catalog; the other two are made in the admin.
 const ORDER_SOURCES = {
@@ -99,7 +97,7 @@ function DeliveryFeeNote({ order }) {
 export default function Orders() {
     const [orders, setOrders] = useState([]);
     const [pagination, setPagination] = useState({ page: 1, totalPages: 1 });
-    const [summary, setSummary] = useState({ completed: 0, pending: 0, collected: 0, pendingCollection: 0, offerApplied: 0 });
+    const [summary, setSummary] = useState(null);
     const [copiedId, setCopiedId] = useState(null);
     const [modalOpen, setModalOpen] = useState(false);
     const [addressModalOpen, setAddressModalOpen] = useState(false);
@@ -654,110 +652,7 @@ export default function Orders() {
                 </div>
             </header>
 
-            {/* Summary Stats Cards */}
-            {/* Orders by payment method, and money by the Cash / Account choice made when marking them paid. Same figures as the PDF export; cancelled orders only count when filtered for. */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '24px', marginBottom: '24px' }}>
-                {[
-                    { label: 'Cash on Delivery Orders', value: summary.codOrders || 0, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
-                    { label: 'Online Payment Orders', value: summary.onlinePaymentOrders || 0, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' },
-                    { label: 'Cash Received', value: `₹${(summary.cashReceived || 0).toLocaleString()}`, icon: Banknote, color: '#b45309', bg: '#fef3c7' },
-                    { label: 'Account Received', value: `₹${(summary.accountReceived || 0).toLocaleString()}`, icon: Smartphone, color: '#0e7490', bg: '#ecfeff' },
-                    { label: 'Delivery Charges', value: `₹${(summary.deliveryCharges || 0).toLocaleString()}`, icon: Bike, color: '#0f766e', bg: '#ccfbf1' }
-                ].map(({ label, value, icon: Icon, color, bg }) => (
-                    <div key={label} className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
-                        <div style={{ width: '48px', height: '48px', flexShrink: 0, background: bg, color, borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <Icon size={24} />
-                        </div>
-                        <div>
-                            <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>{label}</p>
-                            <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>{value}</h2>
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: SUMMARY_COLUMNS, gap: '24px', marginBottom: '32px' }}>
-                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
-                    <div style={{ width: '48px', height: '48px', background: '#dcfce7', color: '#10b981', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <CheckCircle size={24} />
-                    </div>
-                    <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Completed Orders</p>
-                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>{summary.completed}</h2>
-                    </div>
-                </div>
-
-                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
-                    <div style={{ width: '48px', height: '48px', background: '#fef3c7', color: '#f59e0b', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Clock size={24} />
-                    </div>
-                    <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Pending Orders</p>
-                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>{summary.pending}</h2>
-                    </div>
-                </div>
-
-                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
-                    <div style={{ width: '48px', height: '48px', background: '#e0e7ff', color: '#6366f1', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Wallet size={24} />
-                    </div>
-                    <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Collected Amount</p>
-                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{summary.collected.toLocaleString()}</h2>
-                    </div>
-                </div>
-
-                {/* Collected Amount split by where the order came from */}
-                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
-                    <div style={{ width: '48px', height: '48px', background: '#eff6ff', color: '#1d4ed8', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Globe size={24} />
-                    </div>
-                    <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Online Orders Received</p>
-                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{(summary.collectedOnline || 0).toLocaleString()}</h2>
-                    </div>
-                </div>
-
-                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
-                    <div style={{ width: '48px', height: '48px', background: '#fff7ed', color: '#c2410c', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <ClipboardList size={24} />
-                    </div>
-                    <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Manual Orders Received</p>
-                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{(summary.collectedManual || 0).toLocaleString()}</h2>
-                    </div>
-                </div>
-
-                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
-                    <div style={{ width: '48px', height: '48px', background: '#f5f3ff', color: '#6d28d9', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Scale size={24} />
-                    </div>
-                    <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Counter Sales Received</p>
-                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{(summary.collectedCounter || 0).toLocaleString()}</h2>
-                    </div>
-                </div>
-
-                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
-                    <div style={{ width: '48px', height: '48px', background: '#fee2e2', color: '#ef4444', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <CreditCard size={24} />
-                    </div>
-                    <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Pending Collection</p>
-                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{summary.pendingCollection.toLocaleString()}</h2>
-                    </div>
-                </div>
-
-                <div className="white-card" style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '24px' }}>
-                    <div style={{ width: '48px', height: '48px', background: '#ffedd5', color: '#f97316', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Tag size={24} />
-                    </div>
-                    <div>
-                        <p style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>Offer Applied</p>
-                        <h2 style={{ fontSize: '24px', fontWeight: 800, marginTop: '2px' }}>₹{(summary.offerApplied || 0).toLocaleString()}</h2>
-                    </div>
-                </div>
-            </div>
+            <OrderSummaryCards summary={summary} />
 
             <div className="white-card" style={{ marginBottom: '32px' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '20px', alignItems: 'flex-end' }}>

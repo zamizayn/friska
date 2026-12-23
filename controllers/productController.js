@@ -4,6 +4,7 @@ const { getTenantConfig } = require('../utils/tenantHelpers');
 const { syncProductToMeta } = require('../services/whatsappService');
 const { parsePricePerKg, parseLooseStockKg, kgToGrams, formatGrams } = require('../utils/weightSale');
 const { applySaleChannel } = require('../utils/saleChannel');
+const { canUseBranch } = require('../utils/branchAccess');
 const fs = require('fs');
 const csv = require('csv-parser');
 
@@ -26,6 +27,9 @@ const readWeightFields = (data) => {
     }
     return null;
 };
+
+/** The product in the URL, or null when it isn't one this login can see */
+const findOwnProduct = async (req) => Product.findOne({ where: await req.getScope({ id: req.params.id }) });
 
 const getAllProducts = async (req, res) => {
     try {
@@ -132,6 +136,9 @@ const createProduct = async (req, res) => {
     }
 
     try {
+        if (data.branchId && !await canUseBranch(req.user, data.branchId)) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
         const item = await Product.create(data);
 
         // Auto-sync to Meta Catalog
@@ -153,10 +160,16 @@ const createProduct = async (req, res) => {
 
 const updateProduct = async (req, res) => {
     try {
-        const item = await Product.findByPk(req.params.id);
-        if (!item) return res.status(404).send();
+        const item = await findOwnProduct(req);
+        if (!item) return res.status(404).json({ error: 'Product not found' });
 
         const data = { ...req.body };
+        delete data.id;
+        // Moving a product to another branch is only allowed between branches this login can use
+        if (data.branchId !== undefined && String(data.branchId) !== String(item.branchId)
+            && !await canUseBranch(req.user, data.branchId)) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
         if (req.file) {
             data.image = `${req.protocol}://${req.get('host')}/uploads/products/${req.file.filename}`;
         }
@@ -248,8 +261,8 @@ const adjustLooseStock = async (req, res) => {
 
 const deleteProduct = async (req, res) => {
     try {
-        const item = await Product.findByPk(req.params.id);
-        if (!item) return res.status(404).send();
+        const item = await findOwnProduct(req);
+        if (!item) return res.status(404).json({ error: 'Product not found' });
 
         await item.destroy();
         res.json({ success: true });
@@ -271,9 +284,12 @@ const bulkUploadProducts = async (req, res) => {
         errors: []
     };
 
-    const branchId = req.body.branchId || (req.user.role === 'branch' ? req.user.branchId : null);
+    const branchId = req.user.role === 'branch' ? req.user.branchId : req.body.branchId;
     if (!branchId && req.user.role !== 'superadmin') {
         return res.status(400).json({ error: 'Branch ID is required' });
+    }
+    if (branchId && !await canUseBranch(req.user, branchId)) {
+        return res.status(403).json({ error: 'Access denied' });
     }
 
     // 1. Map uploaded local images
@@ -338,7 +354,7 @@ const bulkUploadProducts = async (req, res) => {
 
 const getProductMetaStatusController = async (req, res) => {
     try {
-        const item = await Product.findByPk(req.params.id);
+        const item = await findOwnProduct(req);
         if (!item) return res.status(404).json({ error: 'Product not found' });
 
         const tenantId = req.user.tenantId || (await Branch.findByPk(item.branchId))?.tenantId;

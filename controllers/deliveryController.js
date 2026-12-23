@@ -5,6 +5,7 @@ const { findByCredentials } = require('../utils/passwords');
 const { Op } = require('sequelize');
 const { sendToTenant } = require('../services/notificationService');
 const { sendTextMessage } = require('../services/whatsappService');
+const { returnStock } = require('../services/orderService');
 
 const login = async (req, res) => {
     try {
@@ -152,6 +153,8 @@ const updateOrderStatus = async (req, res) => {
 
         order.status = status;
         await order.save();
+
+        if (status === 'cancelled') await returnStock(order);
 
         // Notify tenant about status change
         const tenantId = order.branch?.tenantId;

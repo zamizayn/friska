@@ -1,4 +1,4 @@
-const { Order, Customer, Product, Branch, Tenant, DeliveryBoy, sequelize } = require('../models');
+const { Order, Customer, Product, Category, Branch, Tenant, DeliveryBoy, sequelize } = require('../models');
 const { Op } = require('sequelize');
 const { getTenantConfig } = require('../utils/tenantHelpers');
 const { sendTemplateMessage, sendTextMessage, sendButtonMessage, uploadMedia, sendDocumentMessage } = require('../services/whatsappService');
@@ -10,6 +10,7 @@ const { calculateDeliveryFee } = require('../services/deliveryFeeService');
 const { attachNotes, saveNote, noteTenant } = require('../services/customerNotes');
 const { saveCustomer } = require('../services/customerRecord');
 const { isWeighed, priceWeighedItems, itemsSubtotal, WeightSaleError } = require('../utils/weightSale');
+const { lineProductId, completePieceItems } = require('../utils/orderItems');
 const fs = require('fs');
 
 // Orders made in the admin: 'manual', or 'counter' for a sale at the shop counter
@@ -83,13 +84,19 @@ const createOrder = async (req, res) => {
             }
         }
 
-        const requestItems = Array.isArray(req.body.items) ? req.body.items : [];
-        const hasWeighed = requestItems.some(isWeighed);
+        const sentItems = Array.isArray(req.body.items) ? req.body.items : [];
+        const hasWeighed = sentItems.some(isWeighed);
         if (hasWeighed && !branch) return res.status(400).json({ error: 'Choose a branch to sell by weight' });
 
-        const pieceIds = requestItems.filter(i => !isWeighed(i)).map(i => Number(i.id)).filter(Number.isInteger);
-        const offline = pieceIds.length ? await Product.findOne({ where: { id: pieceIds, isOffline: true } }) : null;
+        const pieceIds = sentItems.filter(i => !isWeighed(i)).map(lineProductId).filter(Number.isInteger);
+        const pieceProducts = pieceIds.length ? await Product.findAll({
+            where: { id: pieceIds },
+            attributes: ['id', 'name', 'isOffline'],
+            include: [{ model: Category, as: 'category', attributes: ['name'] }]
+        }) : [];
+        const offline = pieceProducts.find(p => p.isOffline);
         if (offline) return res.status(400).json({ error: `${offline.name} is sold by weight only` });
+        const requestItems = completePieceItems(sentItems, pieceProducts);
 
         // The order, its customer and the loose stock it uses are saved together or not at all
         const order = await sequelize.transaction(async (transaction) => {
@@ -124,12 +131,14 @@ const createOrder = async (req, res) => {
             const isNewCustomer = walkIn ? false : await saveCustomer({
                 phone: req.body.customerPhone,
                 // The name is optional at the counter, and leaving it blank must not erase a saved one
-                name: req.body.customerName || (counterSale ? undefined : '')
+                name: req.body.customerName || (counterSale ? undefined : ''),
+                firstBranchId: branch?.id
             }, { transaction });
 
             const created = await Order.create({
                 ...req.body,
                 ...(req.user?.role === 'branch' ? { branchId: req.user.branchId } : {}),
+                items: requestItems,
                 ...weighed,
                 ...(pickup ? { address: null, formattedAddress: null, deliveryLatitude: null, deliveryLongitude: null } : {}),
                 ...(walkIn ? { customerPhone: null } : {}),

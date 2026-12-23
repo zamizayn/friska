@@ -3,9 +3,9 @@ const { sequelize } = require('../models');
 
 /**
  * Customers with no branch that belong to this business. People who message on WhatsApp but never choose a
- * branch, and customers added by a manual order, are saved without one. Their record doesn't say which
- * business they came to, so it is worked out from their activity and orders. Someone with neither is
- * included only when no other business has WhatsApp connected, because they could be that business's customer.
+ * branch are saved without one, and so were customers added by a manual order before December 2026. Their
+ * record doesn't say which business they came to, so it is worked out from their activity and orders.
+ * Someone with neither is included only when no other business has WhatsApp connected, because they could be that business's customer.
  */
 const noBranchCustomersOf = (rawTenantId) => {
     const tenantId = Number(rawTenantId);
@@ -36,8 +36,8 @@ const noBranchCustomersOf = (rawTenantId) => {
 /**
  * The customers a login may see. Customers with no branch are for the business's own login only: with
  * `includeNoBranch`, it gets them too unless it is looking at one branch. A branch login gets only its own
- * branch's customers, except with `forOrder`: walk-in customers have no branch, and staff must still be able
- * to find them by phone when making a manual order.
+ * branch's customers, except with `forOrder`: staff must still be able to find customers with no branch by
+ * phone when making a manual order or counter sale.
  */
 const customerScope = async (req, { includeNoBranch = false, forOrder = false } = {}) => {
     if (req.user.role === 'branch' && !forOrder) return { branchId: req.user.branchId };

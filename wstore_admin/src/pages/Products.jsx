@@ -596,7 +596,7 @@ export default function Products() {
                                         <input type="number" placeholder="0.00" value={formData.mrp ?? ''} onChange={e => setFormData({ ...formData, mrp: e.target.value })} onWheel={e => e.target.blur()} />
                                     </div>
                                     <div className="input-group">
-                                        <label>Initial Stock Level</label>
+                                        <label>Online Stock</label>
                                         <input type="number" value={formData.stock} onChange={e => setFormData({ ...formData, stock: e.target.value })} onWheel={e => e.target.blur()} required />
                                     </div>
                                     </>
@@ -611,7 +611,7 @@ export default function Products() {
                                     <div className="input-group">
                                         <label>Offline stock (kg, optional)</label>
                                         <input type="number" min="0" step="0.001" placeholder="Offline stock in kg" value={formData.looseStockKg} onChange={e => setFormData({ ...formData, looseStockKg: e.target.value })} onWheel={e => e.target.blur()} />
-                                        <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>{formData.soldIn === 'both' ? 'Separate from the stock level above, which is for packs. Leave it blank to not track it.' : 'Goes down with every weighed sale. Leave it blank to not track it.'}</p>
+                                        <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>{formData.soldIn === 'both' ? 'Separate from the online stock above, which is for packs. Leave it blank to not track it.' : 'Goes down with every weighed sale. Leave it blank to not track it.'}</p>
                                     </div>
                                     </>
                                 )}
